@@ -251,15 +251,15 @@ public class BookingServiceImpl implements BookingService {
     }
 
     /**
-     * Either party — the booking's passenger or the ride's driver — may cancel it, while the ride
-     * is still {@code SCHEDULED}. Business rules enforced:
+     * Either party — the booking's passenger or the ride's driver — may cancel it. Business
+     * rules enforced:
      * <ul>
      *   <li>Only the booking's own passenger or the ride's driver may cancel it.</li>
      *   <li>Only {@code PENDING} or {@code ACCEPTED} bookings can be cancelled — the rest are
      *       already terminal.</li>
-     *   <li>Can't cancel once the ride has left {@code SCHEDULED} (driver started/cancelled/
-     *       completed it) — same "explicit driver action, not time-based" rule as everywhere else
-     *       in Phase 3.</li>
+     *   <li>The ride must be {@code SCHEDULED}. The one exception: a rider still waiting
+     *       ({@code ACCEPTED}) may cancel while the ride is {@code IN_PROGRESS}, and their seat is
+     *       not released because the ride can no longer be booked.</li>
      *   <li>If the booking was {@code ACCEPTED}, its seat is released atomically, in the same
      *       transaction as the status write — the same self-healing race protection as
      *       {@link #acceptBooking}: two concurrent cancels on the same booking can't both succeed,

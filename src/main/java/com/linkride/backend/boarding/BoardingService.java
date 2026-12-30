@@ -44,12 +44,16 @@ public interface BoardingService {
     BookingResponse verifyOtp(UUID driverId, UUID bookingId, String otp);
 
     /**
+     * Driver-only: marks a waiting rider as not showing up. Only while the ride is in progress and
+     * the booking is still {@code ACCEPTED}.
+     */
+    BookingResponse markNoShow(UUID driverId, UUID bookingId);
+
+    /**
      * Driver-only: the ride's current boarding progress — what the driver's app polls every few
      * seconds while boarding is in progress. Unlike the other driver-only methods here, this is a
      * plain read with no state precondition: it reflects whatever the ride's current status
      * actually is, even after the driver has already started/cancelled/completed it.
      */
-    BookingResponse markNoShow(UUID driverId, UUID bookingId);
-
     BoardingStatusResponse getBoardingStatus(UUID driverId, UUID rideId);
 }

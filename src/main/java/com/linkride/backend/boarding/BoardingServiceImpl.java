@@ -237,11 +237,6 @@ public class BoardingServiceImpl implements BoardingService {
         return BookingResponse.from(booking);
     }
 
-    /**
-     * Driver-only read (Phase 4.5) — no state precondition, unlike every other driver-only method
-     * here: the driver's app polls this continuously through boarding and past it, so it must
-     * keep returning a coherent answer whatever the ride's current status actually is.
-     */
     @Override
     @Transactional
     public BookingResponse markNoShow(UUID driverId, UUID bookingId) {
@@ -275,6 +270,11 @@ public class BoardingServiceImpl implements BoardingService {
         return BookingResponse.from(booking);
     }
 
+    /**
+     * Driver-only read (Phase 4.5) — no state precondition, unlike every other driver-only method
+     * here: the driver's app polls this continuously through boarding and past it, so it must
+     * keep returning a coherent answer whatever the ride's current status actually is.
+     */
     @Override
     @Transactional(readOnly = true)
     public BoardingStatusResponse getBoardingStatus(UUID driverId, UUID rideId) {

@@ -480,7 +480,7 @@ public class DemoSeedService {
                     boardingService.verifyOtp(driverId, booking.getBookingId(), otp);
                     otpCount++;
                 }
-                // else: left ACCEPTED, never boarded -> becomes NO_SHOW once the ride starts.
+                // else: left ACCEPTED, never boarded -> becomes NO_SHOW once the ride completes.
             } catch (ResponseStatusException | IllegalStateException e) {
                 log.debug("[DEMO SEED] boarding for booking {} failed: {}", booking.getBookingId(), e.getMessage());
             }
