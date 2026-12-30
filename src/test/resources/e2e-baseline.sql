@@ -25,3 +25,39 @@ CREATE TABLE vehicles (
     is_verified   BOOLEAN,
     created_at    TIMESTAMPTZ
 );
+
+-- Also predate Flyway. Hibernate validates every entity at startup, so they must exist.
+CREATE TABLE favorites (
+    favorite_id    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id        UUID NOT NULL REFERENCES users(id),
+    label          VARCHAR(60) NOT NULL,
+    type           VARCHAR(20) NOT NULL,
+    address        TEXT NOT NULL,
+    latitude       DOUBLE PRECISION NOT NULL,
+    longitude      DOUBLE PRECISION NOT NULL,
+    icon           VARCHAR(20) NOT NULL,
+    is_pinned      BOOLEAN NOT NULL,
+    display_order  INT NOT NULL,
+    created_at     TIMESTAMPTZ,
+    updated_at     TIMESTAMPTZ
+);
+
+CREATE TABLE trip_history (
+    trip_id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    driver_id            UUID NOT NULL REFERENCES users(id),
+    rider_id             UUID NOT NULL REFERENCES users(id),
+    final_cost           NUMERIC NOT NULL,
+    pickup_address       TEXT,
+    destination_address  TEXT,
+    completed_at         TIMESTAMPTZ
+);
+
+CREATE TABLE wallet_transactions (
+    transaction_id    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id           UUID NOT NULL REFERENCES users(id),
+    trip_id           TEXT,
+    amount            NUMERIC NOT NULL,
+    transaction_type  TEXT,
+    status            TEXT,
+    created_at        TIMESTAMPTZ
+);
