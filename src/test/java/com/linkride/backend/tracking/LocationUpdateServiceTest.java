@@ -320,4 +320,13 @@ class LocationUpdateServiceTest {
                 .hasMessageContaining("404");
     }
 
+    @Test
+    void updateLocation_isTransactional() throws Exception {
+        // Arrival notifications are delivered by an AFTER_COMMIT listener, so with no
+        // transaction around this method they are silently dropped.
+        assertThat(LocationUpdateService.class
+                .getMethod("updateLocation", UUID.class, UUID.class, LocationUpdateRequest.class)
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
+    }
+
 }

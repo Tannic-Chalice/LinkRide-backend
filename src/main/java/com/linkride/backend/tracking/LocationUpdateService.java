@@ -12,6 +12,7 @@ import com.linkride.backend.route.geometry.RouteGeometry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -51,6 +52,7 @@ public class LocationUpdateService {
      * snapshot unchanged (no re-evaluation); every {@code REJECTED_*} outcome becomes a 422
      * carrying the outcome name as the reason.
      */
+    @Transactional
     public RideProgressSnapshot updateLocation(UUID driverId, UUID rideId, LocationUpdateRequest request) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
