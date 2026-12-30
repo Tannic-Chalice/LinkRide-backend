@@ -124,4 +124,19 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
               AND r.status = com.linkride.backend.ride.RideStatus.IN_PROGRESS
             """)
     int completeIfInProgress(@Param("rideId") UUID rideId);
+
+    /** Every scheduled, not-yet-departed ride with a free seat from this college, except the viewer's own. */
+    @Query("""
+            SELECT r FROM Ride r JOIN FETCH r.driver d
+            WHERE d.college.collegeId = :collegeId
+              AND d.id <> :viewerId
+              AND r.status = com.linkride.backend.ride.RideStatus.SCHEDULED
+              AND r.departureTime > :now
+              AND r.availableSeats > 0
+            ORDER BY r.departureTime, r.rideId
+            """)
+    List<Ride> findUpcomingForCollege(
+            @Param("collegeId") UUID collegeId,
+            @Param("viewerId") UUID viewerId,
+            @Param("now") OffsetDateTime now);
 }

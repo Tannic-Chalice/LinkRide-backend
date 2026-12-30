@@ -146,6 +146,13 @@ class RideJourneyEndToEndTest {
                 "passengerCount", 1)));
         assertThat(search.toString()).contains(rideId);
 
+        JsonNode board = ok(get(boardsMidway, "/api/v1/board?direction=TO_CAMPUS"));
+        assertThat(board.get(0).get("rideId").asText()).isEqualTo(rideId);
+        assertThat(board.toString()).doesNotContain("9100000001");
+        assertThat(ok(get(boardsMidway, "/api/v1/board?direction=FROM_CAMPUS")).size()).isZero();
+        assertThat(ok(get(otherCollege, "/api/v1/board?direction=TO_CAMPUS")).size()).isZero();
+        assertThat(get(boardsMidway, "/api/v1/board?direction=SIDEWAYS").getStatusCode().value()).isEqualTo(400);
+
         // The wall: the same trip, asked for by a student of another college.
         assertThat(ok(post(otherCollege, "/api/v1/rides/search", Map.of(
                 "origin", place("Midway", midway.lat(), midway.lng()),
