@@ -1,6 +1,5 @@
 package com.linkride.backend.safety;
 
-import com.linkride.backend.booking.BookingStatus;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
@@ -68,9 +67,7 @@ public class TripLinkService {
 
     private boolean isOnRide(UUID userId, Ride ride) {
         return ride.getDriver().getId().equals(userId)
-                || (ride.getStatus() == RideStatus.COMPLETED
-                ? bookingRepository.findByRide_RideIdAndStatus(ride.getRideId(), BookingStatus.COMPLETED)
-                : bookingRepository.findBoardingCandidatesForRide(ride.getRideId())).stream()
+                || bookingRepository.findRidersForSafety(ride.getRideId()).stream()
                 .anyMatch(booking -> booking.getPassenger().getId().equals(userId));
     }
 

@@ -63,7 +63,7 @@ class TripLinkServiceTest {
         booking.setPassenger(rider);
         booking.setRide(ride);
         lenient().when(rideRepository.findById(ride.getRideId())).thenReturn(Optional.of(ride));
-        lenient().when(bookingRepository.findBoardingCandidatesForRide(ride.getRideId())).thenReturn(List.of(booking));
+        lenient().when(bookingRepository.findRidersForSafety(ride.getRideId())).thenReturn(List.of(booking));
         lenient().when(tripLinks.save(any())).thenAnswer(call -> call.getArgument(0));
     }
 
@@ -142,7 +142,7 @@ class TripLinkServiceTest {
     @Test
     void view_stopsWhenItsCreatorIsNoLongerOnTheRide() {
         link(rider);
-        lenient().when(bookingRepository.findBoardingCandidatesForRide(ride.getRideId())).thenReturn(List.of());
+        lenient().when(bookingRepository.findRidersForSafety(ride.getRideId())).thenReturn(List.of());
         assertStatus(() -> service.view("tok"), HttpStatus.NOT_FOUND);
     }
 

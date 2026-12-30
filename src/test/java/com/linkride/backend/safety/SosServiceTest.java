@@ -92,7 +92,7 @@ class SosServiceTest {
         row.setUserId(admin.getId());
         row.setCollegeId(college.getCollegeId());
         lenient().when(rideRepository.findById(ride.getRideId())).thenReturn(Optional.of(ride));
-        lenient().when(bookingRepository.findBoardingCandidatesForRide(ride.getRideId())).thenReturn(List.of(booking));
+        lenient().when(bookingRepository.findRidersForSafety(ride.getRideId())).thenReturn(List.of(booking));
         lenient().when(adminRepository.findByCollegeId(college.getCollegeId())).thenReturn(List.of(row));
         lenient().when(userRepository.findByCollegeEmailIgnoreCase("warden@college.edu"))
                 .thenReturn(Optional.of(warden));

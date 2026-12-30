@@ -54,9 +54,7 @@ public class SosService {
     @Transactional
     public SosReceipt raise(UUID userId, UUID rideId, SosRequest request) {
         Ride ride = rideRepository.findById(rideId).orElseThrow(SosService::noSuchRide);
-        List<Booking> riders = ride.getStatus() == RideStatus.COMPLETED
-                ? bookingRepository.findByRide_RideIdAndStatus(rideId, BookingStatus.COMPLETED)
-                : bookingRepository.findBoardingCandidatesForRide(rideId);
+        List<Booking> riders = bookingRepository.findRidersForSafety(rideId);
         boolean isDriver = ride.getDriver().getId().equals(userId);
         Booking own = riders.stream()
                 .filter(booking -> booking.getPassenger().getId().equals(userId))

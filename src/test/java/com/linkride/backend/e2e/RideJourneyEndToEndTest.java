@@ -859,6 +859,29 @@ class RideJourneyEndToEndTest {
         assertThat(rest.getForEntity(path, JsonNode.class).getStatusCode().value()).isEqualTo(404);
     }
 
+    /** A driver must not be able to silence a rider in the car by saying they never got in. */
+    @Test
+    void fix_aRiderMarkedNoShowKeepsSosAndTheTripLink() {
+        College college = ownCollege("noshow.edu");
+        String driver = newUserAt(college, "Wren", "8000000033");
+        String rider = newUserAt(college, "Xia", "8000000034");
+        giveCar(driver, "KA01AB0034");
+        String rideId = offer(driver, java.time.Duration.ofMinutes(30));
+        String booking = seat(driver, rider, rideId);
+        String path = ok(post(rider, "/api/v1/rides/" + rideId + "/trip-link", null)).get("path").asText();
+        ok(post(driver, "/api/v1/rides/" + rideId + "/start", null));
+        ok(post(driver, "/api/v1/bookings/" + booking + "/boarding/no-show", null));
+
+        ok(post(rider, "/api/v1/rides/" + rideId + "/sos", null));
+        assertThat(ok(rest.getForEntity(path, JsonNode.class)).get("status").asText()).isEqualTo("IN_PROGRESS");
+        ok(post(driver, "/api/v1/rides/" + rideId + "/complete", null));
+        ok(post(rider, "/api/v1/rides/" + rideId + "/sos", null));
+
+        jdbc.update("UPDATE rides SET ended_at = now() - interval '31 minutes' WHERE ride_id = ?::uuid", rideId);
+        assertThat(code(post(rider, "/api/v1/rides/" + rideId + "/sos", null))).isEqualTo(409);
+        assertThat(rest.getForEntity(path, JsonNode.class).getStatusCode().value()).isEqualTo(404);
+    }
+
     @Test
     void fix_riderRecordOnlyCountsWhatWasTheRidersDoing() {
         College college = ownCollege("record.edu");
