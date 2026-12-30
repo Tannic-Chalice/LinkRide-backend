@@ -207,7 +207,7 @@ public class BoardingServiceImpl implements BoardingService {
      * {@code @Version}-based guarantee applies here too.
      */
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = WrongOtpException.class)
     public BookingResponse verifyOtp(UUID driverId, UUID bookingId, String submittedOtp) {
         Booking booking = loadAuthorizedBoardableBooking(driverId, bookingId);
 
@@ -229,8 +229,7 @@ public class BoardingServiceImpl implements BoardingService {
             verification.setOtpAttempts(verification.getOtpAttempts() + 1);
             boardingVerificationRepository.save(verification);
             int remaining = boardingProperties.getOtpMaxAttempts() - verification.getOtpAttempts();
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Incorrect OTP, " + remaining + " attempt(s) remaining");
+            throw new WrongOtpException("Incorrect OTP, " + remaining + " attempt(s) remaining");
         }
 
         completeCheckIn(booking, verification, CheckedInVia.OTP);

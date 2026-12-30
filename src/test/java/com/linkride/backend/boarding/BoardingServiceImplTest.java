@@ -715,4 +715,17 @@ class BoardingServiceImplTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("do not drive");
     }
+
+    @Test
+    void verifyOtp_wrongCode_doesNotRollBackTheAttemptCount() throws Exception {
+        var method = BoardingServiceImpl.class.getMethod("verifyOtp", UUID.class, UUID.class, String.class);
+        var transaction = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                .getTransactionAttribute(method, BoardingServiceImpl.class);
+
+        assertThat(transaction).isNotNull();
+        assertThat(transaction.rollbackOn(new WrongOtpException("Incorrect OTP"))).isFalse();
+        // Every other failure, including a lost optimistic-lock race, must still roll back.
+        assertThat(transaction.rollbackOn(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT))).isTrue();
+    }
 }
