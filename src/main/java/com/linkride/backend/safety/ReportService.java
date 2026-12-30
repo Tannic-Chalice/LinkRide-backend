@@ -113,7 +113,10 @@ public class ReportService {
                 .filter(ReportService::notYetRidden)
                 .map(Booking::getBookingId)
                 .toList()
-                .forEach(id -> bookingService.cancelBooking(reporterId, id));
+                .forEach(id -> {
+                    bookingService.cancelBooking(reporterId, id);
+                    bookingRepository.markSystemCancelled(id);
+                });
     }
 
     /** Includes a rider still waiting to be picked up on a ride that has started. */

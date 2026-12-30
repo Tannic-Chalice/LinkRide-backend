@@ -38,6 +38,9 @@ public class BookingResponse {
     /** Whole rupees for this rider's stretch, or null when the ride has no route. Display only. */
     private BigDecimal fareEstimate;
 
+    /** Only for the ride's driver, on a request still waiting for their answer. */
+    private RiderRecord riderRecord;
+
     public static BookingResponse from(Booking booking) {
         // Phone numbers are shared only while the two still have a ride to coordinate.
         boolean active = booking.getStatus() == BookingStatus.ACCEPTED || booking.getStatus() == BookingStatus.CHECKED_IN;
