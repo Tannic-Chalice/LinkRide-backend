@@ -304,6 +304,67 @@ class RideJourneyEndToEndTest {
         assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
     }
 
+    @Test
+    void students_adminsManageThem_andEveryChangeIsLogged() {
+        College own = thirdCollege(); // its own college, so no other test adds owners to it
+        String owner = newUserAt(own, "Owen", "9400000001");
+        String deputy = newUserAt(own, "Deputy", "9400000002");
+        String grad = newUserAt(own, "Grad", "9400000003");
+        String rider = newUserAt(own, "Junior", "9400000004");
+        String outsider = newUser("Faraway", "9400000005");
+        // Inserted as by hand, without saying who owns: the database makes them an owner.
+        jdbc.update("INSERT INTO college_admins (user_id, college_id) "
+                + "SELECT id, college_id FROM users WHERE id = ?::uuid", owner);
+        String carId = ok(post(grad, "/api/v1/vehicles", Map.of(
+                "numberPlate", "KA11GR2222", "carMake", "Tata", "carModel", "Tiago", "noOfSeats", 4)))
+                .get("carId").asText();
+
+        ok(post(owner, "/api/v1/admin/admins", Map.of("email", "deputy@third.edu")));
+        assertThat(ok(get(deputy, "/api/v1/admin/admins")).toString()).contains(owner, deputy);
+        assertThat(post(deputy, "/api/v1/admin/admins", Map.of("email", "junior@third.edu"))
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(get(rider, "/api/v1/admin/students").getStatusCode().value()).isEqualTo(403);
+        ok(post(deputy, "/api/v1/admin/vehicles/" + carId + "/approve", null));
+
+        String rideId = ok(post(grad, "/api/v1/rides", Map.of(
+                "pickup", place("Home", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
+                "departureTime", OffsetDateTime.now().plusHours(6).toString(),
+                "offeredSeats", 3))).get("rideId").asText();
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        String bookingId = bookAndAccept(grad, rider, rideId, route.get(0), route.get(route.size() - 1));
+
+        JsonNode found = ok(get(deputy, "/api/v1/admin/students?q=GRAD@&size=5"));
+        assertThat(found.get("content").get(0).get("studentId").asText()).isEqualTo(grad);
+        assertThat(found.toString()).doesNotContain("9400000003");
+
+        JsonNode result = ok(post(deputy, "/api/v1/admin/students/remove",
+                Map.of("emails", List.of("grad@third.edu", "faraway@rvce.edu.in", "junior@third.edu"))));
+        assertThat(result.get("removed").get(0).asText()).isEqualTo("grad@third.edu");
+        // The driver and their own passenger leave in the same upload.
+        assertThat(result.get("removed").get(1).asText()).isEqualTo("junior@third.edu");
+        assertThat(result.get("notFound").get(0).asText()).isEqualTo("faraway@rvce.edu.in");
+        assertThat(get(outsider, "/api/v1/notifications").getStatusCode().value()).isEqualTo(200);
+        assertThat(get(grad, "/api/v1/notifications").getStatusCode().value()).isEqualTo(401);
+        assertThat(jdbc.queryForObject("SELECT status FROM bookings WHERE booking_id = ?::uuid",
+                String.class, bookingId)).isEqualTo("CANCELLED");
+
+        assertThat(exchange(deputy, HttpMethod.DELETE, "/api/v1/admin/admins/" + owner, null)
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(exchange(owner, HttpMethod.DELETE, "/api/v1/admin/admins/" + owner, null)
+                .getStatusCode().value()).isEqualTo(409);
+        assertThat(exchange(owner, HttpMethod.DELETE, "/api/v1/admin/admins/" + deputy, null)
+                .getStatusCode().value()).isEqualTo(204);
+
+        String log = ok(get(owner, "/api/v1/admin/log?size=100")).toString();
+        assertThat(log).contains("ADMIN_ADDED", "VEHICLE_APPROVED", "STUDENT_REMOVED", "ADMIN_REMOVED", "Deputy");
+        assertThat(get(deputy, "/api/v1/admin/log").getStatusCode().value()).isEqualTo(403);
+        assertThat(jdbc.queryForObject(
+                "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.admin_actions'::regclass",
+                Boolean.class)).isTrue();
+    }
+
     /** Supabase serves public tables over its own REST API; row security keeps that API out. */
     @Test
     void accounts_aBlockedStudentLeaves_andTheBlockFollowsThem() {
@@ -379,6 +440,15 @@ class RideJourneyEndToEndTest {
         College college = new College();
         college.setName("Second College");
         college.setEmailDomain("second.edu");
+        return collegeRepository.save(college);
+    }
+
+    private College thirdCollege() {
+        College college = new College();
+        college.setName("Third College");
+        college.setEmailDomain("third.edu");
+        college.setCampusLat(12.9232);
+        college.setCampusLng(77.50065);
         return collegeRepository.save(college);
     }
 

@@ -8,7 +8,7 @@ import lombok.Data;
 
 import java.util.UUID;
 
-/** A management account. Rows are inserted by hand; see docs/api.md. */
+/** A management account. A college's first one is inserted by hand; its owners add the rest. */
 @Data
 @Entity
 @Table(name = "college_admins")
@@ -20,4 +20,8 @@ public class CollegeAdmin {
 
     @Column(name = "college_id", nullable = false)
     private UUID collegeId;
+
+    /** Owners add and remove admins. True unless said otherwise: a college's first admin is its owner. */
+    @Column(name = "is_owner", nullable = false)
+    private boolean owner = true;
 }

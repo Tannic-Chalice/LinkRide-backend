@@ -43,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {"spring.flyway.enabled=false", "spring.jpa.hibernate.ddl-auto=create-drop"})
 @Testcontainers(disabledWithoutDocker = true)
-@Import({DashboardService.class, AdminAccess.class})
+@Import({DashboardService.class, AdminAccess.class, AdminLog.class})
 class DashboardServiceTest {
 
     @Container
@@ -69,6 +69,8 @@ class DashboardServiceTest {
     private BookingRepository bookingRepository;
     @Autowired
     private NotificationRepository notificationRepository;
+    @Autowired
+    private AdminActionRepository actionRepository;
 
     private College college;
     private User admin;
@@ -93,6 +95,7 @@ class DashboardServiceTest {
         User driver = newUser(college);
         User rider = newUser(college);
         Ride shared = ride(driver, RideStatus.COMPLETED, -1);
+        newUser(college).setRemovedAt(OffsetDateTime.now()); // no longer a student
         booking(shared, rider, BookingStatus.COMPLETED, 2);
         booking(shared, newUser(college), BookingStatus.NO_SHOW, 1);
         booking(shared, newUser(college), BookingStatus.CANCELLED, 1);
@@ -114,6 +117,10 @@ class DashboardServiceTest {
         User elsewhere = newUser(newCollege());
 
         assertThat(dashboard.announce(admin.getId(), "Holiday", "Campus is closed on Friday")).isEqualTo(2);
+        assertThat(actionRepository.findAll()).singleElement().satisfies(action -> {
+            assertThat(action.getAction()).isEqualTo(AdminActionType.ANNOUNCEMENT_SENT);
+            assertThat(action.getDetail()).isEqualTo("Holiday");
+        });
 
         assertThat(notificationRepository.findAll())
                 .filteredOn(n -> n.getType().equals("COLLEGE_ANNOUNCEMENT"))

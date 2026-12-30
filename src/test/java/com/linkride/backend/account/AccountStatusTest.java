@@ -40,6 +40,13 @@ class AccountStatusTest {
     }
 
     @Test
+    void anAccountTheCollegeRemoved_isRefused() {
+        user.setRemovedAt(OffsetDateTime.now());
+
+        assertThat(accepts(Instant.now())).isFalse();
+    }
+
+    @Test
     void aTokenIssuedBeforeSigningOut_isRefused_andALaterOneAccepted() {
         OffsetDateTime signedOut = OffsetDateTime.now();
         user.setSignedOutBefore(signedOut);

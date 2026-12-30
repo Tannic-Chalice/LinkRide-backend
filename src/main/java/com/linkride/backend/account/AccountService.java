@@ -13,6 +13,7 @@ import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.repository.VehicleRepository;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
+import com.linkride.backend.safety.CollegeAdmin;
 import com.linkride.backend.safety.CollegeAdminRepository;
 import com.linkride.backend.safety.RestrictionService;
 import lombok.RequiredArgsConstructor;
@@ -57,6 +58,10 @@ public class AccountService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Finish your current ride before deleting your account");
         }
+        if (isLastOwner(userId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Make someone else an owner of your college before deleting your account");
+        }
         holds.keep(user);
         restrictions.withdraw(userId, null);
 
@@ -93,6 +98,13 @@ public class AccountService {
     private User find(UUID userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+    }
+
+    private boolean isLastOwner(UUID userId) {
+        return adminRepository.findById(userId)
+                .filter(CollegeAdmin::isOwner)
+                .filter(admin -> adminRepository.lockOwners(admin.getCollegeId()).size() <= 1)
+                .isPresent();
     }
 
     private boolean onARideNow(UUID userId) {

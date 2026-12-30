@@ -19,6 +19,7 @@ public class VehicleApprovalService {
 
     private final AdminAccess adminAccess;
     private final VehicleRepository vehicleRepository;
+    private final AdminLog adminLog;
 
     @Transactional(readOnly = true)
     public List<VehicleResponseDTO> pending(UUID adminId) {
@@ -32,6 +33,7 @@ public class VehicleApprovalService {
         Vehicle vehicle = ownCollegeVehicle(adminId, carId);
         vehicle.setIsVerified(true);
         vehicle.setRejectionReason(null);
+        log(adminId, vehicle, AdminActionType.VEHICLE_APPROVED, null);
         return VehicleResponseDTO.from(vehicle);
     }
 
@@ -40,7 +42,13 @@ public class VehicleApprovalService {
         Vehicle vehicle = ownCollegeVehicle(adminId, carId);
         vehicle.setIsVerified(false);
         vehicle.setRejectionReason(reason);
+        log(adminId, vehicle, AdminActionType.VEHICLE_REJECTED, reason);
         return VehicleResponseDTO.from(vehicle);
+    }
+
+    private void log(UUID adminId, Vehicle vehicle, AdminActionType action, String detail) {
+        adminLog.record(vehicle.getOwner().getCollege().getCollegeId(), adminId, action, vehicle.getCarId(),
+                vehicle.getOwner().getId(), detail);
     }
 
     private Vehicle ownCollegeVehicle(UUID adminId, UUID carId) {

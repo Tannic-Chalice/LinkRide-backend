@@ -6,6 +6,7 @@ import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingService;
 import com.linkride.backend.booking.BookingStatus;
 import com.linkride.backend.entity.User;
+import com.linkride.backend.notification.DeviceTokenRepository;
 import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
@@ -18,10 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
-/** Suspend, block and reinstate. A ride already in progress is never touched. */
+/** Suspend, block, remove and reinstate. A ride already in progress is never touched. */
 @Service
 @RequiredArgsConstructor
 public class RestrictionService {
@@ -33,6 +38,10 @@ public class RestrictionService {
     private final RideService rideService;
     private final BookingService bookingService;
     private final RestrictionHolds holds;
+    private final CollegeAdminRepository adminRepository;
+    private final StudentRepository studentRepository;
+    private final DeviceTokenRepository deviceTokenRepository;
+    private final AdminLog adminLog;
 
     @Transactional
     public void suspend(UUID adminId, UUID studentId, OffsetDateTime until) {
@@ -43,6 +52,7 @@ public class RestrictionService {
         student.setSuspendedUntil(until);
         userRepository.saveAndFlush(student);
         withdraw(studentId, until);
+        log(adminId, student, AdminActionType.STUDENT_SUSPENDED, "until " + until);
     }
 
     @Transactional
@@ -51,6 +61,7 @@ public class RestrictionService {
         student.setBlocked(true);
         userRepository.saveAndFlush(student);
         withdraw(studentId, null);
+        log(adminId, student, AdminActionType.STUDENT_BLOCKED, null);
     }
 
     @Transactional
@@ -58,8 +69,86 @@ public class RestrictionService {
         User student = ownStudent(adminId, studentId);
         student.setBlocked(false);
         student.setSuspendedUntil(null);
+        student.setRemovedAt(null);
         userRepository.saveAndFlush(student);
         holds.release(student);
+        log(adminId, student, AdminActionType.STUDENT_REINSTATED, null);
+    }
+
+    /** Ends the student's access until reinstated, for someone who has left or must go. */
+    @Transactional
+    public void remove(UUID adminId, UUID studentId) {
+        User student = ownStudent(adminId, studentId);
+        String refusal = whyNotRemovable(studentId);
+        if (refusal != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, refusal);
+        }
+        endAccess(adminId, student);
+    }
+
+    /** Removes every address that is one of this college's students; the rest are reported back. */
+    @Transactional
+    public RemovalResult removeByEmail(UUID adminId, List<String> emails) {
+        UUID collegeId = adminAccess.collegeOf(adminId);
+        List<String> asked = emails.stream().map(email -> email.trim().toLowerCase(Locale.ROOT)).distinct().toList();
+        Map<String, User> found = studentRepository.findByEmails(collegeId, asked).stream()
+                .collect(Collectors.toMap(u -> u.getCollegeEmail().toLowerCase(Locale.ROOT), u -> u, (a, b) -> a));
+
+        List<String> removed = new ArrayList<>();
+        List<String> notFound = new ArrayList<>();
+        List<RemovalResult.Skipped> skipped = new ArrayList<>();
+        asked.forEach(email -> {
+            User student = found.get(email);
+            if (student == null) {
+                notFound.add(email);
+                return;
+            }
+            String refusal = whyNotRemovable(student.getId());
+            if (refusal != null) {
+                skipped.add(new RemovalResult.Skipped(email, refusal));
+                return;
+            }
+            endAccess(adminId, student);
+            removed.add(email);
+        });
+        return new RemovalResult(removed, notFound, skipped);
+    }
+
+    private String whyNotRemovable(UUID studentId) {
+        if (adminRepository.existsById(studentId)) {
+            return "This account is an admin; remove its admin access first";
+        }
+        // Removal refuses their logins, which would strand the people on a ride under way.
+        if (onARideNow(studentId)) {
+            return "On a ride now; try again when it finishes";
+        }
+        return null;
+    }
+
+    private boolean onARideNow(UUID studentId) {
+        return rideRepository.findByDriver_IdIn(List.of(studentId)).stream()
+                .anyMatch(ride -> ride.getStatus() == RideStatus.IN_PROGRESS)
+                || bookingRepository.findByPassenger_Id(studentId).stream()
+                .anyMatch(booking -> booking.getRide().getStatus() == RideStatus.IN_PROGRESS
+                        && (booking.getStatus() == BookingStatus.ACCEPTED
+                        || booking.getStatus() == BookingStatus.CHECKED_IN));
+    }
+
+    /** Does nothing for someone already removed. */
+    private void endAccess(UUID adminId, User student) {
+        if (student.getRemovedAt() != null) {
+            return;
+        }
+        student.setRemovedAt(OffsetDateTime.now());
+        userRepository.saveAndFlush(student);
+        withdraw(student.getId(), null);
+        deviceTokenRepository.deleteByUserId(student.getId());
+        log(adminId, student, AdminActionType.STUDENT_REMOVED, null);
+    }
+
+    private void log(UUID adminId, User student, AdminActionType action, String detail) {
+        adminLog.record(student.getCollege().getCollegeId(), adminId, action, student.getId(), student.getId(),
+                detail);
     }
 
     private User ownStudent(UUID adminId, UUID studentId) {

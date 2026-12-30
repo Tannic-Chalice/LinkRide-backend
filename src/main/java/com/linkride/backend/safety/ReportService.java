@@ -29,6 +29,7 @@ public class ReportService {
     private final BookingService bookingService;
     private final UserRepository userRepository;
     private final AdminAccess adminAccess;
+    private final AdminLog adminLog;
 
     /** Reports the other person on one of the reporter's bookings, and keeps the two apart from now on. */
     @Transactional
@@ -87,6 +88,8 @@ public class ReportService {
         report.setStatus(status);
         report.setClosedAt(OffsetDateTime.now());
         report.setClosedBy(adminId);
+        adminLog.record(report.getCollegeId(), adminId, AdminActionType.REPORT_CLOSED, reportId,
+                report.getReportedId(), status.name());
     }
 
     private Report ownCollegeReport(UUID adminId, UUID reportId) {

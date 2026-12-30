@@ -50,6 +50,10 @@ public class User {
     @JsonIgnore
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
+    /** Set when the college removes the student; they cannot use the account until reinstated. */
+    @JsonIgnore
+    @Column(name = "removed_at")
+    private OffsetDateTime removedAt;
     /** Tokens issued before this are refused. */
     @JsonIgnore
     @Column(name = "signed_out_before")

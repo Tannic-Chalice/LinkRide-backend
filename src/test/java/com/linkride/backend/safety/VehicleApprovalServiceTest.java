@@ -20,6 +20,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -29,6 +30,8 @@ class VehicleApprovalServiceTest {
     private AdminAccess adminAccess;
     @Mock
     private VehicleRepository vehicleRepository;
+    @Mock
+    private AdminLog adminLog;
     @InjectMocks
     private VehicleApprovalService service;
 
@@ -69,6 +72,8 @@ class VehicleApprovalServiceTest {
 
         assertThat(vehicle.getIsVerified()).isTrue();
         assertThat(vehicle.getRejectionReason()).isNull();
+        verify(adminLog).record(collegeId, adminId, AdminActionType.VEHICLE_APPROVED, carId,
+                vehicle.getOwner().getId(), null);
     }
 
     @Test
@@ -79,6 +84,8 @@ class VehicleApprovalServiceTest {
 
         assertThat(vehicle.getIsVerified()).isFalse();
         assertThat(vehicle.getRejectionReason()).isEqualTo("Plate does not match");
+        verify(adminLog).record(collegeId, adminId, AdminActionType.VEHICLE_REJECTED, carId,
+                vehicle.getOwner().getId(), "Plate does not match");
     }
 
     @Test
