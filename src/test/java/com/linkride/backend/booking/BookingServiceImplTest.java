@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Set;
 import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.college.College;
@@ -151,6 +153,27 @@ class BookingServiceImplTest {
         assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
+
+    @Test
+    void requestBooking_rideLeavingAfterTheLicenceEnds_is409() {
+        passenger.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).plusDays(1));
+        ride.setDepartureTime(OffsetDateTime.now().plusDays(3));
+
+        assertBookingRefused(HttpStatus.CONFLICT, "This ride is not open for booking");
+    }
+
+    @Test
+    void acceptBooking_afterTheLicenceEnded_is409AndReservesNothing() {
+        Booking booking = pendingBooking();
+        driver.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).minusDays(1));
+        ride.setDepartureTime(OffsetDateTime.now().minusDays(3));
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getReason()).contains("licence"));
         verify(rideRepository, never()).reserveSeats(any(), anyInt());
     }
 

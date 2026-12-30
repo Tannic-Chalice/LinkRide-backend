@@ -94,8 +94,19 @@ public class UserService {
         }
 
         // Looked up first, so a refused signup never creates a Supabase account.
-        College college = collegeRepository.findByEmailDomain(EmailDomains.of(request.getEmail()))
-                .orElseThrow(() -> new IllegalArgumentException("Sign up with your college email"));
+        String domain = EmailDomains.of(request.getEmail());
+        College college = collegeRepository.findByEmailDomain(domain).orElse(null);
+        boolean staff = college == null;
+        if (staff) {
+            college = collegeRepository.findByStaffEmailDomain(domain)
+                    .orElseThrow(() -> new IllegalArgumentException("Sign up with your college email"));
+            if (!college.isStaffAllowed()) {
+                throw new IllegalArgumentException("Your college has not opened LinkRide to staff and faculty");
+            }
+        }
+        if (college.licenceHasEnded()) {
+            throw new IllegalArgumentException("Your college's LinkRide licence has ended");
+        }
 
         staleSignups.clear(request.getEmail(), request.getPhone());
 
@@ -156,6 +167,7 @@ public class UserService {
         user.setPhoneNumber(request.getPhone());
         user.setIsVerified(false);
         user.setCollege(college);
+        user.setStaff(staff);
         user.setTermsVersion(termsVersion);
         user.setTermsAcceptedAt(OffsetDateTime.now());
         holds.apply(user);

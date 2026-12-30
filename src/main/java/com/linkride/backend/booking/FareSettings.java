@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.entity.User;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,7 +20,9 @@ public class FareSettings {
         driverCostPerKm = configured;
     }
 
-    static BigDecimal driverCostPerKm() {
-        return driverCostPerKm;
+    /** The driver's college's own rate, or the deployment's. */
+    static BigDecimal driverCostPerKm(User driver) {
+        College college = driver.getCollege();
+        return college != null && college.getFareCostPerKm() != null ? college.getFareCostPerKm() : driverCostPerKm;
     }
 }

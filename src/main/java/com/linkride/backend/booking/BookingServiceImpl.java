@@ -68,6 +68,10 @@ public class BookingServiceImpl implements BookingService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found");
         }
 
+        if (!rideCollege.licenceCovers(ride.getDepartureTime())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is not open for booking");
+        }
+
         if (ride.getDriver().getId().equals(passengerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot request to join your own ride");
         }
@@ -205,6 +209,11 @@ public class BookingServiceImpl implements BookingService {
         if (driverCollege == null || passengerCollege == null
                 || !driverCollege.getCollegeId().equals(passengerCollege.getCollegeId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This rider is not from your college");
+        }
+
+        if (driverCollege.licenceHasEnded() || !driverCollege.licenceCovers(ride.getDepartureTime())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Your college's LinkRide licence does not cover this ride");
         }
 
         if (reportRepository.hiddenFrom(driverId).contains(booking.getPassenger().getId())) {

@@ -82,6 +82,10 @@ public class RideService {
             throw new IllegalArgumentException("Rides must start or end at campus");
         }
 
+        if (!driver.getCollege().licenceCovers(request.getDepartureTime())) {
+            throw new IllegalArgumentException("This ride leaves after your college's LinkRide licence ends");
+        }
+
         List<GeoPointDto> waypointDtos = request.getWaypoints() != null ? request.getWaypoints() : List.of();
         RouteResult route = routeProvider.computeRoute(request.getPickup(), waypointDtos, request.getDestination());
 

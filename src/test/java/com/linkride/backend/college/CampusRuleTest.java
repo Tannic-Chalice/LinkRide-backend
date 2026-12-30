@@ -56,4 +56,22 @@ class CampusRuleTest {
         assertThat(rule.directionOf(college(), home, metresNorthOfCampus(790))).contains(Direction.TO_CAMPUS);
         assertThat(rule.directionOf(college(), home, metresNorthOfCampus(810))).isEmpty();
     }
+
+    @Test
+    void aGateCountsAsCampus_andSoStillDoesTheCampusPoint() {
+        College college = college();
+        college.getGates().add(new CampusGate("North", LAT + 3_000 * METRE, LNG));
+
+        assertThat(rule.directionOf(college, home, metresNorthOfCampus(3_100))).contains(Direction.TO_CAMPUS);
+        assertThat(rule.directionOf(college, home, campus)).contains(Direction.TO_CAMPUS);
+    }
+
+    @Test
+    void theCollegesOwnRadiusReplacesTheDefault() {
+        College college = college();
+        college.setCampusRadiusMeters(200.0);
+
+        assertThat(rule.directionOf(college, home, metresNorthOfCampus(500))).isEmpty();
+        assertThat(rule.directionOf(college, home, metresNorthOfCampus(190))).contains(Direction.TO_CAMPUS);
+    }
 }

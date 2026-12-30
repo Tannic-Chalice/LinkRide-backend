@@ -61,7 +61,7 @@ public class BookingResponse {
                 .cancelledBy(booking.getCancelledBy())
                 .ride(rideSummary(booking.getRide(), active))
                 .fareEstimate(FareCalculator.estimate(
-                        booking.getRide().getRouteGeometry(), booking, FareSettings.driverCostPerKm()))
+                        booking.getRide().getRouteGeometry(), booking, FareSettings.driverCostPerKm(booking.getRide().getDriver())))
                 .build();
     }
 

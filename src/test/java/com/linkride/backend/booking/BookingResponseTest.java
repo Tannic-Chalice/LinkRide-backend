@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.college.College;
+import java.math.BigDecimal;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
 import com.linkride.backend.ride.Ride;
@@ -72,5 +74,15 @@ class BookingResponseTest {
             assertThat(response.getPassengerPhone()).as(status.name()).isNull();
             assertThat(response.getRide().getDriverPhone()).as(status.name()).isNull();
         }
+    }
+
+    @Test
+    void from_usesTheCollegesOwnFareRate() {
+        Booking booking = booking(BookingStatus.PENDING);
+        College college = new College();
+        college.setFareCostPerKm(new BigDecimal("12.00"));
+        booking.getRide().getDriver().setCollege(college);
+
+        assertThat(BookingResponse.from(booking).getFareEstimate()).isEqualByComparingTo("60");
     }
 }

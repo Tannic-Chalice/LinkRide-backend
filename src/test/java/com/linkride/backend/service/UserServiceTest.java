@@ -25,6 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -246,5 +247,43 @@ class UserServiceTest {
         assertThatThrownBy(() -> userService.loginUser(loginRequest()))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
+    void registerUser_staffDomain_joinsThatCollegeAsStaff() throws Exception {
+        College college = new College();
+        when(collegeRepository.findByStaffEmailDomain("college.edu")).thenReturn(Optional.of(college));
+        when(restTemplate.postForEntity(anyString(), any(), eq(JsonNode.class))).thenReturn(ResponseEntity.ok(
+                objectMapper.readTree("{\"id\":\"" + UUID.randomUUID() + "\"}")));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        User saved = userService.registerUser(signupRequest("a", "a")).getUser();
+
+        assertThat(saved.getCollege()).isSameAs(college);
+        assertThat(saved.isStaff()).isTrue();
+    }
+
+    @Test
+    void registerUser_staffWhereStaffAreNotAllowed_isRefused() {
+        College college = new College();
+        college.setStaffAllowed(false);
+        when(collegeRepository.findByStaffEmailDomain("college.edu")).thenReturn(Optional.of(college));
+
+        assertThatThrownBy(() -> userService.registerUser(signupRequest("a", "a")))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("staff");
+        verifyNoInteractions(restTemplate);
+    }
+
+    @Test
+    void registerUser_afterTheLicenceEnded_isRefused() {
+        College college = new College();
+        college.setLicenceEndsOn(LocalDate.now(College.ZONE).minusDays(1));
+        when(collegeRepository.findByEmailDomain("college.edu")).thenReturn(Optional.of(college));
+
+        assertThatThrownBy(() -> userService.registerUser(signupRequest("a", "a")))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("licence");
+        verifyNoInteractions(restTemplate);
     }
 }

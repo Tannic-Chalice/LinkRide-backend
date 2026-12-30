@@ -13,9 +13,19 @@ public final class CollegeAccess {
     private CollegeAccess() {
     }
 
-    /** For anything that reaches other students: also refuses blocked and suspended accounts. */
+    /**
+     * For anything that reaches other students: also refuses blocked and suspended accounts, colleges whose
+     * licence has ended, and staff where the college has not let them in.
+     */
     public static UUID collegeIdOf(User user) {
         UUID collegeId = requireCollege(user);
+        if (user.getCollege().licenceHasEnded()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your college's LinkRide licence has ended");
+        }
+        if (user.isStaff() && !user.getCollege().isStaffAllowed()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Your college has not opened LinkRide to staff and faculty");
+        }
         if (user.isBlocked()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account has been blocked by your college");
         }

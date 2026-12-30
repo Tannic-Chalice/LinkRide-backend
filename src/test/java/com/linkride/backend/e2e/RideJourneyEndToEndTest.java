@@ -49,6 +49,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.lang.reflect.Type;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -82,9 +83,12 @@ import static org.mockito.Mockito.when;
         "SUPABASE_PUBLISHABLE_KEY=unused",
         "GOOGLE_MAPS_API_KEY=unused",
         "MONGO_URI=mongodb://localhost:1/unused",
-        "linkride.privacy.hash-secret=e2e-secret"
+        "linkride.privacy.hash-secret=e2e-secret",
+        "linkride.operators=" + RideJourneyEndToEndTest.OPERATOR
 })
 class RideJourneyEndToEndTest {
+
+    static final String OPERATOR = "0a000000-0000-0000-0000-000000000001";
 
     @Container
     @ServiceConnection
@@ -302,6 +306,95 @@ class RideJourneyEndToEndTest {
         ok(post(admin, "/api/v1/admin/students/" + driver + "/suspend",
                 Map.of("until", OffsetDateTime.now().plusDays(7).toString())));
         assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
+    }
+
+    /** A second college, added and run through the API alone. */
+    @Test
+    void runningACollege_fromOnboardingToARideToTheLicenceEnding() throws Exception {
+        String rvceStudent = newUser("Rvcian", "9400000001");
+        Map<String, Object> newCollege = Map.of(
+                "name", "Third Institute", "emailDomain", "third.edu", "campusLat", 13.0, "campusLng", 77.6);
+        assertThat(post(rvceStudent, "/api/v1/operator/colleges", newCollege).getStatusCode().value()).isEqualTo(403);
+        String collegeId = ok(post(OPERATOR, "/api/v1/operator/colleges", newCollege)).get("collegeId").asText();
+        String collegePath = "/api/v1/operator/colleges/" + collegeId;
+
+        College college = collegeRepository.findByEmailDomain("third.edu").orElseThrow();
+        String admin = newUserAt(college, "Principal", "9400000002");
+        String driver = newUserAt(college, "Driven", "9400000003");
+        String rider = newUserAt(college, "Ridden", "9400000004");
+        assertThat(post(OPERATOR, collegePath + "/admins", Map.of("email", "principal@third.edu"))
+                .getStatusCode().value()).isEqualTo(201);
+
+        // A gate 2 km from the campus point: only the setting makes a ride there a commute.
+        Map<String, Object> settings = new HashMap<>();
+        settings.put("campusGates", List.of(Map.of("name", "North gate", "latitude", 13.02, "longitude", 77.6)));
+        settings.put("radiusMeters", 500);
+        settings.put("staffEmailDomains", List.of("staff.third.edu"));
+        settings.put("fareCostPerKm", 12);
+        settings.put("staffAllowed", true);
+        String settingsPath = "/api/v1/admin/college/settings";
+        assertThat(exchange(rider, HttpMethod.PUT, settingsPath, settings).getStatusCode().value()).isEqualTo(403);
+        ok(exchange(admin, HttpMethod.PUT, settingsPath, settings));
+        assertThat(ok(get(admin, settingsPath)).get("campusGates").get(0).get("name").asText())
+                .isEqualTo("North gate");
+
+        String carId = ok(post(driver, "/api/v1/vehicles", Map.of(
+                "numberPlate", "KA04TH0001", "carMake", "Tata", "carModel", "Altroz", "noOfSeats", 4)))
+                .get("carId").asText();
+        ok(post(admin, "/api/v1/admin/vehicles/" + carId + "/approve", null));
+        Map<String, Object> ride = Map.of(
+                "pickup", place("Home", 13.02, 77.55),
+                "destination", place("North gate", 13.02, 77.6),
+                "departureTime", OffsetDateTime.now().plusHours(2).toString(),
+                "offeredSeats", 3);
+        String rideId = ok(post(driver, "/api/v1/rides", ride)).get("rideId").asText();
+        assertThat(ok(get(rider, "/api/v1/board?direction=TO_CAMPUS")).toString()).contains(rideId);
+        assertThat(ok(get(rvceStudent, "/api/v1/board?direction=TO_CAMPUS")).toString()).doesNotContain(rideId);
+
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        String bookingId = bookAndAccept(driver, rider, rideId, route.get(0), route.get(route.size() - 1));
+        int fare = ok(get(rider, "/api/v1/bookings/" + bookingId)).get("fareEstimate").asInt();
+        settings.put("fareCostPerKm", 24);
+        ok(exchange(admin, HttpMethod.PUT, settingsPath, settings));
+        assertThat(ok(get(rider, "/api/v1/bookings/" + bookingId)).get("fareEstimate").asInt())
+                .isBetween(2 * fare - 1, 2 * fare + 1);
+        ok(post(driver, "/api/v1/rides/" + rideId + "/start", null));
+        ok(post(driver, "/api/v1/rides/" + rideId + "/complete", null));
+
+        // The licence: warned, then shut out with history intact, then let back in.
+        LocalDate today = LocalDate.now(College.ZONE);
+        ok(exchange(OPERATOR, HttpMethod.PUT, collegePath + "/licence",
+                Map.of("endsOn", today.plusDays(5).toString())));
+        assertThat(ok(get(rider, "/api/v1/notifications?size=100")).toString())
+                .containsOnlyOnce("COLLEGE_LICENCE_ENDING");
+        ok(exchange(OPERATOR, HttpMethod.PUT, collegePath + "/licence",
+                Map.of("endsOn", today.minusDays(1).toString())));
+        assertThat(get(rider, "/api/v1/board?direction=TO_CAMPUS").getStatusCode().value()).isEqualTo(403);
+        assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
+        ok(get(rider, "/api/v1/bookings/" + bookingId));
+        ok(exchange(OPERATOR, HttpMethod.DELETE, collegePath + "/licence", null));
+        ok(get(rider, "/api/v1/board?direction=TO_CAMPUS"));
+
+        // Staff: closing the college to them cancels what they had coming and shuts them out.
+        User teacher = userRepository.findById(UUID.fromString(driver)).orElseThrow();
+        teacher.setStaff(true);
+        userRepository.save(teacher);
+        String laterRide = ok(post(driver, "/api/v1/rides", ride)).get("rideId").asText();
+        String laterBooking = bookAndAccept(driver, rider, laterRide, route.get(0), route.get(route.size() - 1));
+        settings.put("staffAllowed", false);
+        ok(exchange(admin, HttpMethod.PUT, settingsPath, settings));
+        assertThat(status(rider, laterBooking)).isEqualTo("CANCELLED");
+        assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test
+    void collegeSettingsTables_haveRowLevelSecurity() {
+        for (String table : List.of("public.college_gates", "public.college_staff_domains")) {
+            assertThat(jdbc.queryForObject(
+                    "SELECT relrowsecurity FROM pg_class WHERE oid = ?::regclass", Boolean.class, table))
+                    .as(table).isTrue();
+        }
     }
 
     /** Supabase serves public tables over its own REST API; row security keeps that API out. */
