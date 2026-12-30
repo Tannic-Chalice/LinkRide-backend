@@ -86,7 +86,10 @@ public class RestrictionService {
                 .filter(b -> isUpcoming(b.getRide(), before))
                 .map(Booking::getBookingId)
                 .toList();
-        bookingIds.forEach(bookingId -> bookingService.cancelBooking(studentId, bookingId));
+        bookingIds.forEach(bookingId -> {
+            bookingService.cancelBooking(studentId, bookingId);
+            bookingRepository.markSystemCancelled(bookingId);
+        });
     }
 
     private static boolean isUpcoming(Ride ride, OffsetDateTime before) {

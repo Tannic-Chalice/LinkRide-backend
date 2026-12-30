@@ -1,5 +1,6 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.commute.RiderRecords;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -30,6 +31,7 @@ import java.util.UUID;
 public class BookingQueryController {
 
     private final BookingService bookingService;
+    private final RiderRecords riderRecords;
 
     /** The authenticated caller's own bookings across all rides, optionally filtered by status. */
     @GetMapping("/mine")
@@ -49,7 +51,8 @@ public class BookingQueryController {
             Authentication authentication) {
 
         UUID requesterId = UUID.fromString(authentication.getName());
-        BookingResponse response = bookingService.getBooking(requesterId, bookingId);
+        BookingResponse response = riderRecords.forDriver(requesterId,
+                bookingService.getBooking(requesterId, bookingId));
         return ResponseEntity.ok(response);
     }
 

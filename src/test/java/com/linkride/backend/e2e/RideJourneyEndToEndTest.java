@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.linkride.backend.boarding.OtpNotificationService;
 import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeRepository;
+import com.linkride.backend.commute.CommuteGenerator;
 import com.linkride.backend.config.JwtService;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
@@ -49,7 +50,10 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.lang.reflect.Type;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -116,6 +120,8 @@ class RideJourneyEndToEndTest {
     private SupabaseAccounts supabaseAccounts;
     @Autowired
     private RestrictionHolds restrictionHolds;
+    @Autowired
+    private CommuteGenerator commuteGenerator;
 
     /** In these tests a user's bearer token is simply their user id. */
     @BeforeEach
@@ -432,6 +438,85 @@ class RideJourneyEndToEndTest {
         assertThat(inbox).contains(type);
     }
 
+    @Test
+    void commute_postsItselfOnce_pausesStops_andKeepsTheRiderRecord() throws Exception {
+        String driver = newUser("Weekly", "9400000001");
+        String rider = newUser("Regular", "9400000002");
+        giveCar(driver, "KA01CM0001");
+
+        OffsetDateTime departure = OffsetDateTime.now().plusHours(1).truncatedTo(ChronoUnit.SECONDS);
+        Map<String, Object> request = Map.of(
+                "pickup", place("Home", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
+                "departureTime", departure.toString(),
+                "offeredSeats", 3,
+                "repeatSchedule", Map.of("frequency", "DAILY"));
+        String first = ok(post(driver, "/api/v1/rides", request)).get("rideId").asText();
+
+        OffsetDateTime now = OffsetDateTime.now();
+        commuteGenerator.generate(now);
+        List<String> posted = ridesOf(driver);
+        assertThat(posted).hasSize(3); // the posted ride and the next two days inside three days
+        commuteGenerator.generate(now);
+        assertThat(ridesOf(driver)).isEqualTo(posted);
+
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(first)).orElseThrow()
+                .getRouteGeometry().points();
+        RoutePoint from = route.get(0);
+        RoutePoint to = route.get(route.size() - 1);
+
+        // Pulling out an hour before departure is late; a ride a day away is not.
+        for (String rideId : posted.subList(0, 2)) {
+            String booking = bookAndAccept(driver, rider, rideId, from, to);
+            ok(post(rider, "/api/v1/bookings/" + booking + "/cancel", null));
+        }
+        Map<String, Object> seat = Map.of(
+                "seatsRequested", 1,
+                "pickup", Map.of("latitude", from.lat(), "longitude", from.lng()),
+                "drop", Map.of("latitude", to.lat(), "longitude", to.lng()));
+        String pending = ok(post(rider, "/api/v1/rides/" + first + "/bookings", seat)).get("bookingId").asText();
+        JsonNode record = ok(get(driver, "/api/v1/rides/" + first + "/bookings?status=PENDING"))
+                .get(0).get("riderRecord");
+        assertThat(record.get("lateCancellations").asInt()).isEqualTo(1);
+        assertThat(record.get("noShows").asInt()).isZero();
+        assertThat(ok(get(driver, "/api/v1/bookings/" + pending)).get("riderRecord").isNull()).isFalse();
+        assertThat(ok(get(rider, "/api/v1/bookings/" + pending)).get("riderRecord").isNull()).isTrue();
+
+        // A follow-up only once the ride is finished, and only once.
+        ok(post(driver, "/api/v1/bookings/" + pending + "/accept", null));
+        Map<String, String> followUp = Map.of("kind", "ITEM_LEFT_BEHIND", "message", "A blue bottle");
+        String followUpPath = "/api/v1/bookings/" + pending + "/follow-up";
+        assertThat(post(rider, followUpPath, followUp).getStatusCode().value()).isEqualTo(409);
+        String qr = ok(post(driver, "/api/v1/bookings/" + pending + "/boarding/qr", null)).get("token").asText();
+        ok(post(rider, "/api/v1/boarding/check-in", Map.of("token", qr)));
+        ok(post(driver, "/api/v1/rides/" + first + "/start", null));
+        ok(post(driver, "/api/v1/rides/" + first + "/complete", null));
+        ok(post(rider, followUpPath, followUp));
+        assertThat(post(rider, followUpPath, followUp).getStatusCode().value()).isEqualTo(409);
+        Thread.sleep(2000); // notifications are written asynchronously
+        assertThat(ok(get(driver, "/api/v1/notifications?size=100")).toString())
+                .contains("RIDE_FOLLOW_UP", "Regular: A blue bottle");
+
+        // A holiday cancels what was already posted for those days.
+        LocalDate lastDay = departure.plusDays(2).atZoneSameInstant(ZoneId.of("Asia/Kolkata")).toLocalDate();
+        String pauseId = ok(post(driver, "/api/v1/schedules/" + first + "/pauses",
+                Map.of("from", lastDay.toString(), "to", lastDay.toString()))).get("pauseId").asText();
+        assertThat(rideRepository.findById(UUID.fromString(posted.get(2))).orElseThrow().getStatus())
+                .isEqualTo(RideStatus.CANCELLED);
+        assertThat(ok(get(driver, "/api/v1/schedules")).get(0).get("pauses").get(0).get("pauseId").asText())
+                .isEqualTo(pauseId);
+        ok(exchange(driver, HttpMethod.DELETE, "/api/v1/schedules/" + first + "/pauses/" + pauseId, null));
+
+        ok(post(driver, "/api/v1/schedules/" + first + "/stop", null));
+        assertThat(ok(get(driver, "/api/v1/schedules")).size()).isZero();
+        commuteGenerator.generate(now.plusDays(2));
+        assertThat(ridesOf(driver)).hasSize(3);
+        for (String table : List.of("schedule_occurrences", "schedule_pauses", "ride_follow_ups")) {
+            assertThat(jdbc.queryForObject("SELECT relrowsecurity FROM pg_class WHERE oid = ?::regclass",
+                    Boolean.class, table)).isTrue();
+        }
+    }
+
     /** Supabase serves public tables over its own REST API; row security keeps that API out. */
     @Test
     void accounts_aBlockedStudentLeaves_andTheBlockFollowsThem() {
@@ -523,6 +608,16 @@ class RideJourneyEndToEndTest {
         user.setCollege(college);
         userRepository.save(user);
         return user.getId().toString();
+    }
+
+    private List<String> ridesOf(String driverId) {
+        return jdbc.queryForList("SELECT ride_id::text FROM rides WHERE driver_id = ?::uuid ORDER BY departure_time",
+                String.class, driverId);
+    }
+
+    private void giveCar(String ownerId, String numberPlate) {
+        giveVerifiedCar(ownerId);
+        jdbc.update("UPDATE vehicles SET number_plate = ? WHERE owner_id = ?::uuid", numberPlate, ownerId);
     }
 
     private void giveVerifiedCar(String ownerId) {

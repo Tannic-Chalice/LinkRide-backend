@@ -120,6 +120,7 @@ class ReportServiceTest {
         verify(bookingService).cancelBooking(rider.getId(), upcoming.getBookingId());
         verify(bookingService).cancelBooking(rider.getId(), theOtherWayRound.getBookingId());
         verify(bookingService).cancelBooking(rider.getId(), waiting.getBookingId());
+        verify(bookingRepository).markSystemCancelled(upcoming.getBookingId());
         verify(bookingService, never()).cancelBooking(rider.getId(), onBoard.getBookingId());
         verify(bookingService, never()).cancelBooking(rider.getId(), withSomeoneElse.getBookingId());
     }

@@ -101,6 +101,7 @@ class RestrictionServiceTest {
         assertThat(student.getSuspendedUntil()).isEqualTo(now.plusDays(5));
         verify(rideService).cancelRide(student.getId(), inside.getRideId());
         verify(bookingService).cancelBooking(student.getId(), bookedInside.getBookingId());
+        verify(bookingRepository).markSystemCancelled(bookedInside.getBookingId());
         verifyNoMoreInteractions(rideService, bookingService);
     }
 

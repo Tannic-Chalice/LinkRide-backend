@@ -139,7 +139,10 @@ public class ReportService {
                 .filter(ReportService::notYetRidden)
                 .map(Booking::getBookingId)
                 .toList()
-                .forEach(id -> bookingService.cancelBooking(reporterId, id));
+                .forEach(id -> {
+                    bookingService.cancelBooking(reporterId, id);
+                    bookingRepository.markSystemCancelled(id);
+                });
     }
 
     private boolean areCoRiders(UUID reporterId, Booking theirs) {

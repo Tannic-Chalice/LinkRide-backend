@@ -26,6 +26,11 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Query("DELETE FROM Booking b WHERE b.ride.rideId IN :rideIds")
     int deleteByRide_RideIdIn(@Param("rideIds") Collection<UUID> rideIds);
 
+    /** A cancellation the rider did not choose (suspension, report, account deletion). */
+    @Modifying
+    @Query(value = "UPDATE bookings SET system_cancelled = true WHERE booking_id = :bookingId", nativeQuery = true)
+    void markSystemCancelled(@Param("bookingId") UUID bookingId);
+
     List<Booking> findByRide_RideIdAndStatus(UUID rideId, BookingStatus status);
 
     List<Booking> findByPassenger_Id(UUID passengerId);
