@@ -44,6 +44,8 @@ class ReportServiceTest {
     private UserRepository userRepository;
     @Mock
     private AdminAccess adminAccess;
+    @Mock
+    private AdminLog adminLog;
     @InjectMocks
     private ReportService reportService;
 
@@ -205,5 +207,21 @@ class ReportServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
         verify(reportRepository, never()).save(any());
+    }
+
+    @Test
+    void close_isLogged() {
+        UUID adminId = UUID.randomUUID();
+        Report report = new Report();
+        report.setReportId(UUID.randomUUID());
+        report.setCollegeId(college.getCollegeId());
+        report.setReportedId(driver.getId());
+        when(adminAccess.collegeOf(adminId)).thenReturn(college.getCollegeId());
+        when(reportRepository.findById(report.getReportId())).thenReturn(Optional.of(report));
+
+        reportService.close(adminId, report.getReportId(), ReportStatus.DISMISSED);
+
+        verify(adminLog).record(college.getCollegeId(), adminId, AdminActionType.REPORT_CLOSED,
+                report.getReportId(), driver.getId(), "DISMISSED");
     }
 }

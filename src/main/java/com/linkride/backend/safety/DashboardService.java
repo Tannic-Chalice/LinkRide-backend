@@ -22,6 +22,7 @@ public class DashboardService {
     private final AdminAccess adminAccess;
     private final DashboardRepository dashboardRepository;
     private final NotificationRepository notificationRepository;
+    private final AdminLog adminLog;
 
     /** Students signed up is all-time; the other two cover departures between {@code from} and {@code to}. */
     @Transactional(readOnly = true)
@@ -40,10 +41,12 @@ public class DashboardService {
      */
     @Transactional
     public int announce(UUID adminId, String title, String body) {
-        List<Notification> notifications = dashboardRepository.studentIds(adminAccess.collegeOf(adminId)).stream()
+        UUID collegeId = adminAccess.collegeOf(adminId);
+        List<Notification> notifications = dashboardRepository.studentIds(collegeId).stream()
                 .map(studentId -> announcement(studentId, title, body))
                 .toList();
         notificationRepository.saveAll(notifications);
+        adminLog.record(collegeId, adminId, AdminActionType.ANNOUNCEMENT_SENT, null, null, title);
         return notifications.size();
     }
 

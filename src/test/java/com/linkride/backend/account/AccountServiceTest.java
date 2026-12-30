@@ -15,6 +15,7 @@ import com.linkride.backend.repository.VehicleRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
+import com.linkride.backend.safety.CollegeAdmin;
 import com.linkride.backend.safety.CollegeAdminRepository;
 import com.linkride.backend.safety.RestrictionService;
 import com.linkride.backend.safety.SosEventRepository;
@@ -147,6 +148,18 @@ class AccountServiceTest {
         verify(trustedContacts).deleteById(student.getId());
         verify(tripLinks).deleteByCreatedBy(student.getId());
         verify(sosEvents).eraseRaiserLocation(student.getId());
+    }
+
+    @Test
+    void delete_byTheLastOwnerOfACollege_isRefused() {
+        CollegeAdmin row = new CollegeAdmin();
+        row.setUserId(student.getId());
+        row.setCollegeId(college.getCollegeId());
+        row.setOwner(true);
+        when(adminRepository.findById(student.getId())).thenReturn(Optional.of(row));
+        when(adminRepository.lockOwners(college.getCollegeId())).thenReturn(List.of(row));
+
+        assertConflict();
     }
 
     @Test

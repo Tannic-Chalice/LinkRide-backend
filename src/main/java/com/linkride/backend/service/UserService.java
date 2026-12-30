@@ -13,6 +13,8 @@ import com.linkride.backend.entity.Gender;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -234,6 +236,9 @@ public class UserService {
             throw new IllegalArgumentException(e.getMessage());
         }
         CollegeAccess.requireCollege(user);
+        if (user.getRemovedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your college has removed this account");
+        }
 
         return new AuthResponse(user, accessToken, refreshToken, expiresIn);
     }

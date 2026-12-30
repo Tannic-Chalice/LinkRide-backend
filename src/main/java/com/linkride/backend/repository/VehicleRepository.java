@@ -46,6 +46,7 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
     @Query("""
             SELECT v FROM Vehicle v JOIN FETCH v.owner o
             WHERE o.college.collegeId = :collegeId
+              AND o.removedAt IS NULL
               AND (v.isVerified IS NULL OR v.isVerified = false)
               AND v.rejectionReason IS NULL
               AND v.isActive = true

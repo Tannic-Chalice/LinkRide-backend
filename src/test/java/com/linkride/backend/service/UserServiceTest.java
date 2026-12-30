@@ -269,4 +269,22 @@ class UserServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
     }
+
+    @Test
+    void loginUser_removedByTheCollege_is403() throws Exception {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        JsonNode body = objectMapper.readTree("{\"access_token\":\"a\",\"refresh_token\":\"r\","
+                + "\"expires_in\":1,\"user\":{\"id\":\"" + id + "\"}}");
+        when(restTemplate.postForEntity(anyString(), any(), eq(JsonNode.class)))
+                .thenReturn(org.springframework.http.ResponseEntity.ok(body));
+        com.linkride.backend.entity.User user = new com.linkride.backend.entity.User();
+        user.setCollege(new com.linkride.backend.college.College());
+        user.getCollege().setCollegeId(java.util.UUID.randomUUID());
+        user.setRemovedAt(java.time.OffsetDateTime.now());
+        when(userRepository.findById(id)).thenReturn(java.util.Optional.of(user));
+
+        assertThatThrownBy(() -> userService.loginUser(loginRequest()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        e -> org.assertj.core.api.Assertions.assertThat(e.getStatusCode().value()).isEqualTo(403));
+    }
 }

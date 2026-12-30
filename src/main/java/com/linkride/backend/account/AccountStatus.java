@@ -18,6 +18,7 @@ public class AccountStatus {
     public boolean accepts(UUID userId, Instant issuedAt) {
         return userRepository.findById(userId)
                 .map(user -> user.getDeletedAt() == null
+                        && user.getRemovedAt() == null
                         && (user.getSignedOutBefore() == null
                         // Token times have whole seconds only.
                         || issuedAt != null && !issuedAt.isBefore(
