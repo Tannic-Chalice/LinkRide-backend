@@ -3,6 +3,7 @@ package com.linkride.backend.ride;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.College;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.location.GeoPoint;
@@ -25,6 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
@@ -77,6 +79,9 @@ class RideServiceTest {
         driverId = UUID.randomUUID();
         driver = new User();
         driver.setId(driverId);
+        College college = new College();
+        college.setCollegeId(UUID.randomUUID());
+        driver.setCollege(college);
 
         vehicle = new Vehicle();
         vehicle.setNoOfSeats(4);
@@ -103,6 +108,18 @@ class RideServiceTest {
 
         lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         lenient().when(rideWaypointRepository.findByRide_RideIdOrderBySequenceAsc(rideId)).thenReturn(List.of());
+    }
+
+    @Test
+    void createRide_driverWithoutCollege_is403() {
+        driver.setCollege(null);
+        lenient().when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+                .thenReturn(Optional.of(vehicle));
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, validRequest()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(routeProvider, never()).computeRoute(any(), any(), any());
     }
 
     private RideCreateRequest validRequest() {

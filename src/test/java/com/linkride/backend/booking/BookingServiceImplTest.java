@@ -1,5 +1,6 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.college.College;
 import com.linkride.backend.discovery.LatLngDto;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
@@ -15,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -67,6 +69,10 @@ class BookingServiceImplTest {
         passenger = new User();
         passenger.setId(passengerId);
 
+        College college = college();
+        driver.setCollege(college);
+        passenger.setCollege(college);
+
         ride = new Ride();
         ride.setRideId(rideId);
         ride.setDriver(driver);
@@ -93,6 +99,42 @@ class BookingServiceImplTest {
             return b;
         });
         lenient().when(rideRepository.reserveSeats(eq(rideId), anyInt())).thenReturn(1);
+    }
+
+    private static College college() {
+        College college = new College();
+        college.setCollegeId(UUID.randomUUID());
+        return college;
+    }
+
+    private void assertBookingRefused(HttpStatus status, String reason) {
+        assertThatThrownBy(() -> bookingService.requestBooking(passengerId, rideId, validRequest()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(status);
+                    assertThat(e.getReason()).isEqualTo(reason);
+                });
+        verify(bookingRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void requestBooking_rideFromAnotherCollege_is404() {
+        driver.setCollege(college());
+
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void requestBooking_rideOfADriverWithoutCollege_is404() {
+        driver.setCollege(null);
+
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void requestBooking_passengerWithoutCollege_is403() {
+        passenger.setCollege(null);
+
+        assertBookingRefused(HttpStatus.FORBIDDEN, "Your account is not linked to a college");
     }
 
     private BookingCreateRequest validRequest() {

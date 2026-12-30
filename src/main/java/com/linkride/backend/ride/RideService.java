@@ -3,6 +3,7 @@ package com.linkride.backend.ride;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.location.GeoPointDto;
@@ -58,6 +59,7 @@ public class RideService {
         User driver = userRepository.findById(driverId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Authenticated user not found in the system"));
+        CollegeAccess.collegeIdOf(driver);
 
         Vehicle vehicle = vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId)
                 .orElseThrow(() -> new ResponseStatusException(

@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.notification.NotificationCategory;
 import com.linkride.backend.notification.NotificationEvent;
@@ -36,6 +38,7 @@ public class BookingServiceImpl implements BookingService {
      * Creates a PENDING booking request. Business rules enforced:
      * <ul>
      *   <li>Passenger and ride must exist.</li>
+     *   <li>A ride from another college is reported as not existing.</li>
      *   <li>A passenger may not request their own ride.</li>
      *   <li>The ride must be {@code SCHEDULED} — no requests once it's started/finished/cancelled.</li>
      *   <li>Enough seats must be available — a soft check; the actual reservation happens
@@ -54,6 +57,12 @@ public class BookingServiceImpl implements BookingService {
 
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        UUID collegeId = CollegeAccess.collegeIdOf(passenger);
+        College rideCollege = ride.getDriver().getCollege();
+        if (rideCollege == null || !rideCollege.getCollegeId().equals(collegeId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found");
+        }
 
         if (ride.getDriver().getId().equals(passengerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot request to join your own ride");
