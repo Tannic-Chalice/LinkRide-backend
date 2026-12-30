@@ -121,4 +121,45 @@ class ReportServiceTest {
         verify(bookingService, never()).cancelBooking(rider.getId(), running.getBookingId());
         verify(bookingService, never()).cancelBooking(rider.getId(), withSomeoneElse.getBookingId());
     }
+
+    private Report report(UUID collegeId) {
+        Report report = new Report();
+        report.setReportId(UUID.randomUUID());
+        report.setCollegeId(collegeId);
+        lenient().when(reportRepository.findById(report.getReportId())).thenReturn(Optional.of(report));
+        lenient().when(adminAccess.collegeOf(driver.getId())).thenReturn(college.getCollegeId());
+        return report;
+    }
+
+    @Test
+    void close_recordsWhoAndWhen() {
+        Report report = report(college.getCollegeId());
+
+        reportService.close(driver.getId(), report.getReportId(), ReportStatus.DISMISSED);
+
+        assertThat(report.getStatus()).isEqualTo(ReportStatus.DISMISSED);
+        assertThat(report.getClosedBy()).isEqualTo(driver.getId());
+        assertThat(report.getClosedAt()).isNotNull();
+    }
+
+    @Test
+    void close_twiceOrAsOpen_isRefused() {
+        Report report = report(college.getCollegeId());
+        assertThatThrownBy(() -> reportService.close(driver.getId(), report.getReportId(), ReportStatus.OPEN))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        report.setStatus(ReportStatus.ACTIONED);
+        assertThatThrownBy(() -> reportService.close(driver.getId(), report.getReportId(), ReportStatus.DISMISSED))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void anotherCollegesReport_is404() {
+        Report report = report(UUID.randomUUID());
+
+        assertThatThrownBy(() -> reportService.detail(driver.getId(), report.getReportId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
 }

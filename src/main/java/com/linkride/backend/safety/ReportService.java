@@ -6,7 +6,9 @@ import com.linkride.backend.booking.BookingService;
 import com.linkride.backend.booking.BookingStatus;
 import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.entity.User;
+import com.linkride.backend.location.GeoPoints;
 import com.linkride.backend.repository.UserRepository;
+import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -14,6 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -50,6 +54,56 @@ public class ReportService {
         cancelUpcoming(reporterId, reporterId, reportedId);
         cancelUpcoming(reporterId, reportedId, reporterId);
         return reportId;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReportSummary> list(UUID adminId) {
+        return reportRepository.findByCollegeIdOrderByCreatedAtDesc(adminAccess.collegeOf(adminId)).stream()
+                .map(this::summary)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ReportDetail detail(UUID adminId, UUID reportId) {
+        Report report = ownCollegeReport(adminId, reportId);
+        Booking booking = bookingRepository.findById(report.getBookingId()).orElseThrow(ReportService::noSuchBooking);
+        Ride ride = booking.getRide();
+        return new ReportDetail(summary(report), report.getReason(),
+                new ReportDetail.Trip(ride.getRideId(), GeoPoints.toDto(ride.getPickup()),
+                        GeoPoints.toDto(ride.getDestination()), ride.getDepartureTime(), ride.getStatus(),
+                        booking.getStatus()),
+                report.getClosedAt());
+    }
+
+    @Transactional
+    public void close(UUID adminId, UUID reportId, ReportStatus status) {
+        Report report = ownCollegeReport(adminId, reportId);
+        if (status == ReportStatus.OPEN) {
+            throw new IllegalArgumentException("Close a report as ACTIONED or DISMISSED");
+        }
+        if (report.getStatus() != ReportStatus.OPEN) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This report is already closed");
+        }
+        report.setStatus(status);
+        report.setClosedAt(OffsetDateTime.now());
+        report.setClosedBy(adminId);
+    }
+
+    private Report ownCollegeReport(UUID adminId, UUID reportId) {
+        UUID collegeId = adminAccess.collegeOf(adminId);
+        return reportRepository.findById(reportId)
+                .filter(r -> r.getCollegeId().equals(collegeId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Report not found"));
+    }
+
+    private ReportSummary summary(Report report) {
+        return new ReportSummary(report.getReportId(), report.getStatus(),
+                report.getReporterId(), nameOf(report.getReporterId()),
+                report.getReportedId(), nameOf(report.getReportedId()), report.getCreatedAt());
+    }
+
+    private String nameOf(UUID userId) {
+        return userRepository.findById(userId).map(User::getFullName).orElse("Unknown");
     }
 
     /** Cancels, as the reporter, what {@code passengerId} has booked with {@code driverId} and not yet ridden. */

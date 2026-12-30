@@ -10,8 +10,11 @@ import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.repository.VehicleRepository;
 import com.linkride.backend.ride.RideRepository;
+import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.route.geometry.GeoMath;
 import com.linkride.backend.route.geometry.RoutePoint;
+import com.linkride.backend.safety.CollegeAdmin;
+import com.linkride.backend.safety.CollegeAdminRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,6 +95,8 @@ class RideJourneyEndToEndTest {
     private TestRestTemplate rest;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private CollegeAdminRepository adminRepository;
     @Autowired
     private UserRepository userRepository;
     @Autowired
@@ -223,6 +228,64 @@ class RideJourneyEndToEndTest {
         assertThat(get(driver, "/api/v1/rides/" + rideId + "/tracking").getStatusCode().value()).isEqualTo(404);
         assertThat(post(driver, "/api/v1/bookings/" + absentBooking + "/boarding/qr", null)
                 .getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test
+    void safety_fromVehicleApprovalToReportToReinstate() {
+        String driver = newUser("Dana", "9200000001");
+        String rider = newUser("Ravi", "9200000002");
+        String admin = newUser("Admin", "9200000003");
+        CollegeAdmin adminRow = new CollegeAdmin();
+        adminRow.setUserId(UUID.fromString(admin));
+        adminRow.setCollegeId(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow().getCollegeId());
+        adminRepository.save(adminRow);
+
+        String carId = ok(post(driver, "/api/v1/vehicles", Map.of(
+                "numberPlate", "KA05XY9999", "carMake", "Tata", "carModel", "Nexon", "noOfSeats", 4)))
+                .get("carId").asText();
+        Map<String, Object> ride = Map.of(
+                "pickup", place("Home", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
+                "departureTime", OffsetDateTime.now().plusHours(3).toString(),
+                "offeredSeats", 3);
+
+        assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
+        assertThat(get(driver, "/api/v1/admin/vehicles").getStatusCode().value()).isEqualTo(403);
+        assertThat(ok(get(admin, "/api/v1/admin/vehicles")).toString()).contains(carId);
+        ok(post(admin, "/api/v1/admin/vehicles/" + carId + "/approve", null));
+        String rideId = ok(post(driver, "/api/v1/rides", ride)).get("rideId").asText();
+
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        String bookingId = bookAndAccept(driver, rider, rideId, route.get(0), route.get(route.size() - 1));
+        assertThat(ok(get(rider, "/api/v1/board?direction=TO_CAMPUS")).toString()).contains(rideId);
+
+        ok(post(rider, "/api/v1/reports", Map.of("bookingId", bookingId, "reason", "Drove dangerously")));
+        assertThat(status(rider, bookingId)).isEqualTo("CANCELLED");
+        assertThat(ok(get(rider, "/api/v1/board?direction=TO_CAMPUS")).toString()).doesNotContain(rideId);
+        assertThat(post(rider, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 1,
+                "pickup", Map.of("latitude", route.get(0).lat(), "longitude", route.get(0).lng()),
+                "drop", Map.of("latitude", 12.9232, "longitude", 77.50065))).getStatusCode().value()).isEqualTo(404);
+
+        JsonNode reports = ok(get(admin, "/api/v1/admin/reports"));
+        String reportId = reports.get(0).get("reportId").asText();
+        assertThat(reports.get(0).get("reportedId").asText()).isEqualTo(driver);
+        assertThat(ok(get(admin, "/api/v1/admin/reports/" + reportId)).get("trip").get("rideId").asText())
+                .isEqualTo(rideId);
+        ok(post(admin, "/api/v1/admin/reports/" + reportId + "/close", Map.of("status", "ACTIONED")));
+
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/block", null));
+        assertThat(rideRepository.findById(UUID.fromString(rideId)).orElseThrow().getStatus())
+                .isEqualTo(RideStatus.CANCELLED);
+        assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
+        ok(get(driver, "/api/v1/bookings/" + bookingId));
+
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/reinstate", null));
+        ok(post(driver, "/api/v1/rides", ride));
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/suspend",
+                Map.of("until", OffsetDateTime.now().plusDays(7).toString())));
+        assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
     }
 
     /** Supabase serves public tables over its own REST API; row security keeps that API out. */
