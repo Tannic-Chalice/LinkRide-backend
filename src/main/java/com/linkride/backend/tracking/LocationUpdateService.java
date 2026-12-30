@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -103,7 +104,7 @@ public class LocationUpdateService {
 
     /**
      * Fans the fresh snapshot out over WebSocket (§11.3): the driver gets the full snapshot,
-     * each {@code CHECKED_IN} passenger gets just their own {@link PassengerEtaView}. Every call
+     * each waiting or boarded passenger gets just their own {@link PassengerEtaView}. Every call
      * is {@code @Async} (§4/ADR-9) — this method itself returns immediately regardless of any
      * passenger's connection health.
      */
@@ -113,11 +114,9 @@ public class LocationUpdateService {
         Map<UUID, PassengerEtaView> etaByBooking = snapshot.passengerEtas().stream()
                 .collect(Collectors.toMap(PassengerEtaView::bookingId, view -> view));
         for (Booking booking : activeBookings) {
-            if (booking.getStatus() == BookingStatus.CHECKED_IN) {
-                PassengerEtaView view = etaByBooking.get(booking.getBookingId());
-                if (view != null) {
-                    liveTrackingBroadcaster.pushToUser(booking.getPassenger().getId(), view);
-                }
+            PassengerEtaView view = etaByBooking.get(booking.getBookingId());
+            if (view != null) {
+                liveTrackingBroadcaster.pushToUser(booking.getPassenger().getId(), view);
             }
         }
     }
@@ -133,11 +132,13 @@ public class LocationUpdateService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         boolean isDriver = ride.getDriver().getId().equals(callerId);
-        boolean isCheckedInPassenger = !isDriver && bookingRepository
-                .existsByRide_RideIdAndPassenger_IdAndStatus(rideId, callerId, BookingStatus.CHECKED_IN);
-        if (!isDriver && !isCheckedInPassenger) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "You are not the driver or a checked-in passenger on this ride");
+        // Riders still waiting (ACCEPTED) or on board (CHECKED_IN). Empty for the driver.
+        Set<UUID> ownBookingIds = isDriver ? Set.of() : bookingRepository.findBoardingCandidatesForRide(rideId).stream()
+                .filter(booking -> booking.getPassenger().getId().equals(callerId))
+                .map(Booking::getBookingId)
+                .collect(Collectors.toSet());
+        if (!isDriver && ownBookingIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not the driver or a rider on this ride");
         }
 
         RouteGeometry geometry = ride.getRouteGeometry();
@@ -148,7 +149,16 @@ public class LocationUpdateService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "No location has been recorded for this ride yet"));
 
-        return buildSnapshot(ride, geometry, state);
+        RideProgressSnapshot snapshot = buildSnapshot(ride, geometry, state);
+        return isDriver ? snapshot : onlyFor(snapshot, ownBookingIds);
+    }
+
+    /** A rider must not learn other riders' bookings or arrival times. */
+    private RideProgressSnapshot onlyFor(RideProgressSnapshot full, Set<UUID> bookingIds) {
+        return new RideProgressSnapshot(full.rideId(), full.lastLatitude(), full.lastLongitude(), full.lastUpdatedAt(),
+                full.driverCumulativeDistanceMeters(), full.remainingDistanceMeters(), full.remainingDurationSeconds(),
+                full.onRoute(), full.waypoints(),
+                full.passengerEtas().stream().filter(view -> bookingIds.contains(view.bookingId())).toList());
     }
 
     /** Recomputes progress and active bookings fresh — used by the duplicate/GET paths, which have neither on hand. */
