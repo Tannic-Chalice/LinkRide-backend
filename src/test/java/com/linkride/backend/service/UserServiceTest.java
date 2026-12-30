@@ -2,6 +2,8 @@ package com.linkride.backend.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.dto.AuthResponse;
 import com.linkride.backend.dto.LoginRequest;
 import com.linkride.backend.dto.SignupRequest;
@@ -12,9 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -42,13 +47,16 @@ class UserServiceTest {
     @Mock
     private RestTemplate restTemplate;
 
+    @Mock
+    private CollegeRepository collegeRepository;
+
     private UserService userService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(userRepository);
+        userService = new UserService(userRepository, collegeRepository);
         ReflectionTestUtils.setField(userService, "restTemplate", restTemplate);
         ReflectionTestUtils.setField(userService, "supabaseUrl", "https://example.supabase.co");
         ReflectionTestUtils.setField(userService, "supabasePublishableKey", "test-key");
@@ -123,11 +131,53 @@ class UserServiceTest {
                 .thenReturn(ResponseEntity.ok(body));
         User user = new User();
         user.setId(supabaseId);
+        user.setCollege(new College());
         when(userRepository.findById(supabaseId)).thenReturn(Optional.of(user));
 
         AuthResponse response = userService.loginUser(loginRequest());
 
         assertThat(response.getAccessToken()).isEqualTo("tok");
         assertThat(response.getUser().getId()).isEqualTo(supabaseId);
+    }
+
+    @Test
+    void registerUser_unknownDomain_isRefusedBeforeCallingSupabase() {
+        when(collegeRepository.findByEmailDomain("college.edu")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.registerUser(signupRequest("a", "a")))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Sign up with your college email");
+        verifyNoInteractions(restTemplate);
+    }
+
+    @Test
+    void registerUser_collegeEmail_savesTheCollege() throws Exception {
+        College college = new College();
+        when(collegeRepository.findByEmailDomain("college.edu")).thenReturn(Optional.of(college));
+        JsonNode body = objectMapper.readTree("{\"id\":\"" + UUID.randomUUID() + "\"}");
+        when(restTemplate.postForEntity(anyString(), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(body));
+        when(userRepository.save(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        AuthResponse response = userService.registerUser(signupRequest("a", "a"));
+
+        assertThat(response.getUser().getCollege()).isSameAs(college);
+    }
+
+    @Test
+    void loginUser_accountWithoutCollege_is403() throws Exception {
+        UUID supabaseId = UUID.randomUUID();
+        JsonNode body = objectMapper.readTree(
+                "{\"access_token\":\"tok\",\"refresh_token\":\"ref\",\"expires_in\":3600,"
+                        + "\"user\":{\"id\":\"" + supabaseId + "\"}}");
+        when(restTemplate.postForEntity(anyString(), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(body));
+        User user = new User();
+        user.setId(supabaseId);
+        when(userRepository.findById(supabaseId)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> userService.loginUser(loginRequest()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
     }
 }

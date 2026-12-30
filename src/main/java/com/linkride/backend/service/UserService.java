@@ -1,5 +1,9 @@
 package com.linkride.backend.service;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeAccess;
+import com.linkride.backend.college.CollegeRepository;
+import com.linkride.backend.college.EmailDomains;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -22,6 +26,7 @@ import java.util.Map;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final CollegeRepository collegeRepository;
     private final RestTemplate restTemplate;
 
     @Value("${supabase.url}")
@@ -31,8 +36,9 @@ public class UserService {
     private String supabasePublishableKey;
 
     // Spring Boot automatically injects the repository here
-    public UserService(UserRepository userRepository) {
+    public UserService(UserRepository userRepository, CollegeRepository collegeRepository) {
         this.userRepository = userRepository;
+        this.collegeRepository = collegeRepository;
         this.restTemplate = new RestTemplate();
     }
 
@@ -65,7 +71,11 @@ public class UserService {
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("Passwords do not match");
         }
-        
+
+        // Looked up first, so a refused signup never creates a Supabase account.
+        College college = collegeRepository.findByEmailDomain(EmailDomains.of(request.getEmail()))
+                .orElseThrow(() -> new IllegalArgumentException("Sign up with your college email"));
+
         // 1. Register with Supabase Auth API
         String url = supabaseUrl + "/auth/v1/signup";
         
@@ -122,6 +132,7 @@ public class UserService {
         user.setCollegeEmail(request.getEmail());
         user.setPhoneNumber(request.getPhone());
         user.setIsVerified(false);
+        user.setCollege(college);
         
         User savedUser = userRepository.save(user);
         return new AuthResponse(savedUser, accessToken, refreshToken, expiresIn);
@@ -174,6 +185,7 @@ public class UserService {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
+        CollegeAccess.collegeIdOf(user);
 
         return new AuthResponse(user, accessToken, refreshToken, expiresIn);
     }
