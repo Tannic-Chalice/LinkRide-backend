@@ -2,6 +2,7 @@ package com.linkride.backend.e2e;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.linkride.backend.boarding.OtpNotificationService;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.config.JwtService;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
@@ -89,6 +90,8 @@ class RideJourneyEndToEndTest {
     private TestRestTemplate rest;
     @Autowired
     private UserRepository userRepository;
+    @Autowired
+    private CollegeRepository collegeRepository;
     @Autowired
     private VehicleRepository vehicleRepository;
     @Autowired
@@ -222,8 +225,9 @@ class RideJourneyEndToEndTest {
         User user = new User();
         user.setId(UUID.randomUUID());
         user.setFullName(name);
-        user.setCollegeEmail(name.toLowerCase() + "@example.edu");
+        user.setCollegeEmail(name.toLowerCase() + "@rvce.edu.in");
         user.setPhoneNumber(phone);
+        user.setCollege(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow());
         userRepository.save(user);
         return user.getId().toString();
     }
