@@ -1,4 +1,4 @@
-package com.linkride.backend.community;
+package com.linkride.backend.college;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,12 +16,5 @@ class EmailDomainsTest {
         assertThat(EmailDomains.of(null)).isNull();
         assertThat(EmailDomains.of("no-at-sign")).isNull();
         assertThat(EmailDomains.of("trailing@")).isNull();
-    }
-
-    @Test
-    void isPublic_recognisesMailProviders() {
-        assertThat(EmailDomains.isPublic("gmail.com")).isTrue();
-        assertThat(EmailDomains.isPublic("outlook.com")).isTrue();
-        assertThat(EmailDomains.isPublic("college.edu.in")).isFalse();
     }
 }

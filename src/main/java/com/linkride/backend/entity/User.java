@@ -1,7 +1,11 @@
 package com.linkride.backend.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.linkride.backend.college.College;
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -22,6 +26,13 @@ public class User {
     private String collegeEmail;
     @Column(name = "phone_number", nullable = false, unique = true)
     private String phoneNumber;
+    /** Left out of JSON because signup and login return the entity itself, and of equals/toString because it is lazy. */
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "college_id")
+    private College college;
     @Column(name = "gender")
     private String gender;
     @Column(name = "rating")
