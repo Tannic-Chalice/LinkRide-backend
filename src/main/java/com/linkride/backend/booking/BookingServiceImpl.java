@@ -284,12 +284,15 @@ public class BookingServiceImpl implements BookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking can no longer be cancelled");
         }
 
-        if (ride.getStatus() != RideStatus.SCHEDULED) {
+        // A rider still waiting to be picked up can pull out even after the ride has started.
+        boolean waitingDuringRide = ride.getStatus() == RideStatus.IN_PROGRESS
+                && booking.getStatus() == BookingStatus.ACCEPTED;
+        if (ride.getStatus() != RideStatus.SCHEDULED && !waitingDuringRide) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "This ride has already started, finished, or been cancelled");
         }
 
-        if (booking.getStatus() == BookingStatus.ACCEPTED) {
+        if (booking.getStatus() == BookingStatus.ACCEPTED && !waitingDuringRide) {
             rideRepository.releaseSeats(ride.getRideId(), booking.getSeatsRequested());
         }
 

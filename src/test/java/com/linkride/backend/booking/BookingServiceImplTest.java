@@ -507,6 +507,19 @@ class BookingServiceImplTest {
     }
 
     @Test
+    void cancelBooking_acceptedRiderDuringRide_succeeds() {
+        Booking booking = pendingBooking();
+        booking.setStatus(BookingStatus.ACCEPTED);
+        ride.setStatus(RideStatus.IN_PROGRESS);
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        BookingResponse response = bookingService.cancelBooking(passengerId, booking.getBookingId());
+
+        assertThat(response.getStatus()).isEqualTo(BookingStatus.CANCELLED);
+        verify(rideRepository, never()).releaseSeats(any(UUID.class), anyInt());
+    }
+
+    @Test
     void cancelBooking_stranger_throws403() {
         Booking booking = pendingBooking();
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
@@ -542,7 +555,7 @@ class BookingServiceImplTest {
     void cancelBooking_rideNotScheduled_throws409() {
         Booking booking = pendingBooking();
         booking.setStatus(BookingStatus.ACCEPTED);
-        ride.setStatus(RideStatus.IN_PROGRESS);
+        ride.setStatus(RideStatus.COMPLETED);
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> bookingService.cancelBooking(passengerId, booking.getBookingId()))
