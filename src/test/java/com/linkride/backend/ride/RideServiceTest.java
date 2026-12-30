@@ -317,35 +317,51 @@ class RideServiceTest {
     }
 
     @Test
-    void startRide_happyPath_marksNoShowForStillAcceptedBookings() {
+    void startRide_keepsAcceptedBookings() {
         when(rideRepository.startIfScheduled(rideId)).thenReturn(1);
 
         rideService.startRide(driverId, rideId);
 
-        verify(bookingRepository).markNoShowAllAcceptedBookingsForRide(rideId);
+        verify(bookingRepository, never()).markNoShowAllAcceptedBookingsForRide(rideId);
     }
 
     @Test
-    void startRide_happyPath_publishesRideStartedEventForCheckedInPassengers() {
+    void startRide_notifiesAcceptedAndCheckedInRiders() {
         when(rideRepository.startIfScheduled(rideId)).thenReturn(1);
 
-        User passenger = new User();
-        passenger.setId(UUID.randomUUID());
-        Booking checkedIn = new Booking();
-        checkedIn.setBookingId(UUID.randomUUID());
-        checkedIn.setRide(ride);
-        checkedIn.setPassenger(passenger);
-        checkedIn.setStatus(BookingStatus.CHECKED_IN);
-        when(bookingRepository.findByRide_RideIdAndStatus(rideId, BookingStatus.CHECKED_IN))
-                .thenReturn(List.of(checkedIn));
+        Booking accepted = bookingWith(BookingStatus.ACCEPTED);
+        Booking checkedIn = bookingWith(BookingStatus.CHECKED_IN);
+        when(bookingRepository.findBoardingCandidatesForRide(rideId)).thenReturn(List.of(accepted, checkedIn));
 
         rideService.startRide(driverId, rideId);
 
         ArgumentCaptor<com.linkride.backend.notification.NotificationEvent> captor =
                 ArgumentCaptor.forClass(com.linkride.backend.notification.NotificationEvent.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertThat(captor.getValue().recipientUserId()).isEqualTo(passenger.getId());
-        assertThat(captor.getValue().type()).isEqualTo("RIDE_STARTED");
+        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+        assertThat(captor.getAllValues())
+                .allMatch(event -> event.type().equals("RIDE_STARTED"))
+                .extracting(com.linkride.backend.notification.NotificationEvent::recipientUserId)
+                .containsExactly(accepted.getPassenger().getId(), checkedIn.getPassenger().getId());
+    }
+
+    @Test
+    void completeRide_marksRemainingAcceptedAsNoShow() {
+        when(rideRepository.completeIfInProgress(rideId)).thenReturn(1);
+
+        rideService.completeRide(driverId, rideId);
+
+        verify(bookingRepository).markNoShowAllAcceptedBookingsForRide(rideId);
+    }
+
+    private Booking bookingWith(BookingStatus status) {
+        User passenger = new User();
+        passenger.setId(UUID.randomUUID());
+        Booking booking = new Booking();
+        booking.setBookingId(UUID.randomUUID());
+        booking.setRide(ride);
+        booking.setPassenger(passenger);
+        booking.setStatus(status);
+        return booking;
     }
 
     @Test

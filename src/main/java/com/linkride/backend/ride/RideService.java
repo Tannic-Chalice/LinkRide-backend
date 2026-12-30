@@ -175,13 +175,9 @@ public class RideService {
     }
 
     /**
-     * Starts a SCHEDULED ride. Cascades two ways: any request still {@code PENDING} at this
-     * moment expires — the driver never decided it in time, distinct from an explicit {@code
-     * REJECTED}. Any booking still {@code ACCEPTED} — decided, but never boarded — becomes {@code
-     * NO_SHOW} (Phase 4.6): the driver's own boarding screen is where check-in happens, and once
-     * the driver swipes "Start Ride" that window is over. Never triggered by {@code
-     * departureTime} passing; only this explicit call moves the ride, and with it, its stale
-     * requests.
+     * Starts a SCHEDULED ride. Any request still {@code PENDING} becomes {@code EXPIRED}.
+     * {@code ACCEPTED} bookings are left alone so those riders can be tracked to their pickup
+     * and check in along the way. Never triggered by {@code departureTime} passing.
      */
     @Transactional
     public RideResponse startRide(UUID driverId, UUID rideId) {
@@ -198,13 +194,11 @@ public class RideService {
 
         ride.setStatus(RideStatus.IN_PROGRESS);
         bookingRepository.expireAllPendingBookingsForRide(rideId);
-        bookingRepository.markNoShowAllAcceptedBookingsForRide(rideId);
 
-        // Only CHECKED_IN survives this cascade (every ACCEPTED booking above just became
-        // NO_SHOW) -- those are the passengers actually still on the ride. EXPIRED/NO_SHOW get no
-        // notification in this phase (architecture doc §7, deliberate scope decision).
-        List<Booking> checkedInBookings = bookingRepository.findByRide_RideIdAndStatus(rideId, BookingStatus.CHECKED_IN);
-        for (Booking booking : checkedInBookings) {
+        // Riders still ACCEPTED stay on the ride: they're picked up along the route, and only
+        // become NO_SHOW when the driver says so or the ride completes.
+        List<Booking> riders = bookingRepository.findBoardingCandidatesForRide(rideId);
+        for (Booking booking : riders) {
             eventPublisher.publishEvent(new NotificationEvent(
                     booking.getPassenger().getId(), NotificationCategory.RIDE, "RIDE_STARTED",
                     "Ride started",
@@ -240,6 +234,7 @@ public class RideService {
 
         ride.setStatus(RideStatus.COMPLETED);
         bookingRepository.completeAllCheckedInBookingsForRide(rideId);
+        bookingRepository.markNoShowAllAcceptedBookingsForRide(rideId);
 
         for (Booking booking : checkedInBookings) {
             eventPublisher.publishEvent(new NotificationEvent(
