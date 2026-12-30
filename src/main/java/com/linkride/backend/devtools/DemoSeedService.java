@@ -40,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -263,9 +264,17 @@ public class DemoSeedService {
                     + random.nextInt(properties.getMaxRidesPerDriver() - properties.getMinRidesPerDriver() + 1);
 
             for (int r = 0; r < rideCount; r++) {
-                List<SeedGeoData.Locality> stops = driver.corridor().stops();
-                int startIdx = random.nextInt(stops.size() - 1);
-                int endIdx = startIdx + 1 + random.nextInt(stops.size() - startIdx - 1);
+                // Half the rides go to campus (the corridor's last stop), half come back from it.
+                SeedGeoData.Corridor corridor = driver.corridor();
+                boolean fromCampus = random.nextBoolean();
+                if (fromCampus) {
+                    List<SeedGeoData.Locality> backwards = new ArrayList<>(corridor.stops());
+                    Collections.reverse(backwards);
+                    corridor = new SeedGeoData.Corridor(corridor.label(), backwards);
+                }
+                List<SeedGeoData.Locality> stops = corridor.stops();
+                int startIdx = fromCampus ? 0 : random.nextInt(stops.size() - 1);
+                int endIdx = fromCampus ? 1 + random.nextInt(stops.size() - 1) : stops.size() - 1;
 
                 GeoPointDto pickup = toGeoPointDto(stops.get(startIdx), random);
                 GeoPointDto destination = toGeoPointDto(stops.get(endIdx), random);
@@ -293,7 +302,7 @@ public class DemoSeedService {
                             response.getRideId(), response.getRouteGenerationState());
                 }
 
-                rides.add(new SeededRide(response.getRideId(), driver.id(), driver.corridor(), startIdx, endIdx,
+                rides.add(new SeededRide(response.getRideId(), driver.id(), corridor, startIdx, endIdx,
                         departureTime));
             }
         }

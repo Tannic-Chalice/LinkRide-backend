@@ -127,8 +127,8 @@ class RideJourneyEndToEndTest {
 
         OffsetDateTime departure = OffsetDateTime.now().plusMinutes(10);
         String rideId = ok(post(driver, "/api/v1/rides", Map.of(
-                "pickup", place("Start", 12.9716, 77.5946),
-                "destination", place("End", 12.9716, 77.6300),
+                "pickup", place("Start", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
                 "departureTime", departure.toString(),
                 "offeredSeats", 3))).get("rideId").asText();
 

@@ -3,6 +3,7 @@ package com.linkride.backend.ride;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.CampusRule;
 import com.linkride.backend.college.College;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
@@ -74,13 +75,17 @@ class RideServiceTest {
     void setUp() {
         // Real builder: it's pure decode/annotate logic, no dependencies — mocking it would just add noise.
         rideService = new RideService(rideRepository, rideWaypointRepository, userRepository, vehicleRepository,
-                routeProvider, new RouteGeometryBuilder(), bookingRepository, eventPublisher, liveRideStateStore);
+                routeProvider, new RouteGeometryBuilder(), bookingRepository, eventPublisher, liveRideStateStore,
+                new CampusRule(800));
 
         driverId = UUID.randomUUID();
         driver = new User();
         driver.setId(driverId);
         College college = new College();
         college.setCollegeId(UUID.randomUUID());
+        // validRequest() ends here, so it is a ride to campus.
+        college.setCampusLat(13.1986);
+        college.setCampusLng(77.7066);
         driver.setCollege(college);
 
         vehicle = new Vehicle();
@@ -119,6 +124,19 @@ class RideServiceTest {
         assertThatThrownBy(() -> rideService.createRide(driverId, validRequest()))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(routeProvider, never()).computeRoute(any(), any(), any());
+    }
+
+    @Test
+    void createRide_touchingCampusAtNeitherEnd_isRefused() {
+        lenient().when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+                .thenReturn(Optional.of(vehicle));
+        RideCreateRequest request = validRequest();
+        request.setDestination(geoPoint(13.05, 77.65));
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Rides must start or end at campus");
         verify(routeProvider, never()).computeRoute(any(), any(), any());
     }
 

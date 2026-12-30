@@ -3,6 +3,7 @@ package com.linkride.backend.ride;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.CampusRule;
 import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
@@ -41,6 +42,7 @@ public class RideService {
     private final BookingRepository bookingRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final LiveRideStateStore liveRideStateStore;
+    private final CampusRule campusRule;
 
     /**
      * Creates a ride for the authenticated driver.
@@ -74,6 +76,10 @@ public class RideService {
 
         if (isSameLocation(request.getPickup(), request.getDestination())) {
             throw new IllegalArgumentException("Pickup and destination must not be the same location");
+        }
+
+        if (campusRule.directionOf(driver.getCollege(), request.getPickup(), request.getDestination()).isEmpty()) {
+            throw new IllegalArgumentException("Rides must start or end at campus");
         }
 
         List<GeoPointDto> waypointDtos = request.getWaypoints() != null ? request.getWaypoints() : List.of();
