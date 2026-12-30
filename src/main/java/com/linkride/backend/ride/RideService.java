@@ -63,7 +63,7 @@ public class RideService {
                         HttpStatus.NOT_FOUND, "Authenticated user not found in the system"));
         CollegeAccess.collegeIdOf(driver);
 
-        Vehicle vehicle = vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId)
+        Vehicle vehicle = vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
                         "No active, verified vehicle found. Register and verify a vehicle before creating rides."));

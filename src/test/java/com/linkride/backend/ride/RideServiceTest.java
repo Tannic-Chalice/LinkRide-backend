@@ -118,7 +118,7 @@ class RideServiceTest {
     @Test
     void createRide_driverWithoutCollege_is403() {
         driver.setCollege(null);
-        lenient().when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         assertThatThrownBy(() -> rideService.createRide(driverId, validRequest()))
@@ -129,7 +129,7 @@ class RideServiceTest {
 
     @Test
     void createRide_touchingCampusAtNeitherEnd_isRefused() {
-        lenient().when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         RideCreateRequest request = validRequest();
         request.setDestination(geoPoint(13.05, 77.65));
@@ -165,7 +165,7 @@ class RideServiceTest {
 
     @Test
     void createRide_happyPath_setsBackendControlledFieldsFromVehicleAndRequest() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         RideResponse response = rideService.createRide(driverId, validRequest());
@@ -180,7 +180,7 @@ class RideServiceTest {
 
     @Test
     void createRide_routeUnroutable_stillPersistsRideWithUnroutableState() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         when(routeProvider.computeRoute(any(), any(), any()))
                 .thenReturn(RouteResult.unroutable(RouteFailureReason.ZERO_RESULTS));
@@ -198,7 +198,7 @@ class RideServiceTest {
 
     @Test
     void createRide_routeReady_persistsRouteData() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         // Google's own documented example polyline — a real encoded polyline is required now
         // that route creation also decodes it into RouteGeometry (Phase 2B.4).
@@ -215,7 +215,7 @@ class RideServiceTest {
 
     @Test
     void createRide_routeReady_populatesRouteGeometryOnPersistedEntity() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         // Google's own documented example polyline — enough to prove wiring end-to-end.
         when(routeProvider.computeRoute(any(), any(), any()))
@@ -240,7 +240,7 @@ class RideServiceTest {
 
     @Test
     void createRide_noActiveVerifiedVehicle_throws403() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> rideService.createRide(driverId, validRequest()))
@@ -250,7 +250,7 @@ class RideServiceTest {
 
     @Test
     void createRide_offeredSeatsExceedsCapacity_throwsValidationError() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         RideCreateRequest request = validRequest();
@@ -263,7 +263,7 @@ class RideServiceTest {
 
     @Test
     void createRide_pickupEqualsDestination_throwsValidationError() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         RideCreateRequest request = validRequest();
@@ -276,7 +276,7 @@ class RideServiceTest {
 
     @Test
     void createRide_withWaypoints_persistsInOrder() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         when(rideWaypointRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 

@@ -21,6 +21,7 @@ public class VehicleResponseDTO {
     private Integer noOfSeats;
     private Boolean hasAc;
     private Boolean isVerified;
+    private String rejectionReason;
     private OffsetDateTime createdAt;
 
     /**
@@ -51,6 +52,7 @@ public class VehicleResponseDTO {
                 .noOfSeats(vehicle.getNoOfSeats())
                 .hasAc(vehicle.getHasAc())
                 .isVerified(vehicle.getIsVerified())
+                .rejectionReason(vehicle.getRejectionReason())
                 .createdAt(vehicle.getCreatedAt())
                 .assetUrl(assetUrl)
                 .build();

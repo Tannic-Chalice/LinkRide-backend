@@ -32,11 +32,22 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
      * gated on admin verification. Used by {@code RideService} to determine driver eligibility —
      * empty means "not eligible to drive" (no active vehicle, or it isn't verified yet).
      */
-    Optional<Vehicle> findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(UUID ownerId);
+    Optional<Vehicle> findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(UUID ownerId);
 
     /**
      * Used to enforce unique number plate constraint at the service level
      * before attempting a DB insert, allowing us to return a clean 409 Conflict.
      */
     boolean existsByNumberPlate(String numberPlate);
+
+    /** This college's active vehicles that are neither approved nor rejected yet, oldest first. */
+    @Query("""
+            SELECT v FROM Vehicle v JOIN FETCH v.owner o
+            WHERE o.college.collegeId = :collegeId
+              AND (v.isVerified IS NULL OR v.isVerified = false)
+              AND v.rejectionReason IS NULL
+              AND v.isActive = true
+            ORDER BY v.createdAt
+            """)
+    List<Vehicle> findPendingForCollege(@Param("collegeId") UUID collegeId);
 }
