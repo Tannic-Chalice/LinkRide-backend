@@ -244,6 +244,39 @@ public class BoardingServiceImpl implements BoardingService {
      * keep returning a coherent answer whatever the ride's current status actually is.
      */
     @Override
+    @Transactional
+    public BookingResponse markNoShow(UUID driverId, UUID bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        Ride ride = booking.getRide();
+
+        if (!ride.getDriver().getId().equals(driverId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
+        }
+        if (ride.getStatus() != RideStatus.IN_PROGRESS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A no-show can only be marked while the ride is in progress");
+        }
+        if (booking.getStatus() != BookingStatus.ACCEPTED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is not waiting to be picked up");
+        }
+
+        booking.setStatus(BookingStatus.NO_SHOW);
+        try {
+            bookingRepository.saveAndFlush(booking);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking was already updated by another request");
+        }
+
+        eventPublisher.publishEvent(new NotificationEvent(
+                booking.getPassenger().getId(), NotificationCategory.BOARDING, "BOOKING_NO_SHOW",
+                "Marked as not picked up",
+                "Your driver marked you as not at the pickup point.",
+                "BOOKING", booking.getBookingId()));
+
+        return BookingResponse.from(booking);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public BoardingStatusResponse getBoardingStatus(UUID driverId, UUID rideId) {
         Ride ride = rideRepository.findById(rideId)

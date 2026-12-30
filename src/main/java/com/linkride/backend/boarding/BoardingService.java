@@ -49,5 +49,7 @@ public interface BoardingService {
      * plain read with no state precondition: it reflects whatever the ride's current status
      * actually is, even after the driver has already started/cancelled/completed it.
      */
+    BookingResponse markNoShow(UUID driverId, UUID bookingId);
+
     BoardingStatusResponse getBoardingStatus(UUID driverId, UUID rideId);
 }
