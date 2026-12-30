@@ -353,6 +353,19 @@ class RideServiceTest {
         verify(bookingRepository).markNoShowAllAcceptedBookingsForRide(rideId);
     }
 
+    @Test
+    void completeRide_sweepsWaitingRidersBeforeCompletingBoardedOnes() {
+        // A check-in still committing makes the NO_SHOW update wait and then skip that row; only a
+        // COMPLETE statement that runs afterwards can pick it up as CHECKED_IN.
+        when(rideRepository.completeIfInProgress(rideId)).thenReturn(1);
+
+        rideService.completeRide(driverId, rideId);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(bookingRepository);
+        order.verify(bookingRepository).markNoShowAllAcceptedBookingsForRide(rideId);
+        order.verify(bookingRepository).completeAllCheckedInBookingsForRide(rideId);
+    }
+
     private Booking bookingWith(BookingStatus status) {
         User passenger = new User();
         passenger.setId(UUID.randomUUID());

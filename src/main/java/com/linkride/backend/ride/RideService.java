@@ -233,8 +233,9 @@ public class RideService {
         List<Booking> checkedInBookings = bookingRepository.findByRide_RideIdAndStatus(rideId, BookingStatus.CHECKED_IN);
 
         ride.setStatus(RideStatus.COMPLETED);
-        bookingRepository.completeAllCheckedInBookingsForRide(rideId);
+        // Order matters: see BookingRepository.markNoShowAllAcceptedBookingsForRide.
         bookingRepository.markNoShowAllAcceptedBookingsForRide(rideId);
+        bookingRepository.completeAllCheckedInBookingsForRide(rideId);
 
         for (Booking booking : checkedInBookings) {
             eventPublisher.publishEvent(new NotificationEvent(
