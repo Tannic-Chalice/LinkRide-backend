@@ -8,6 +8,7 @@ import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.repository.VehicleRepository;
 import com.linkride.backend.ride.RideRepository;
+import com.linkride.backend.route.geometry.GeoMath;
 import com.linkride.backend.route.geometry.RoutePoint;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -41,6 +42,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.lang.reflect.Type;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -154,12 +156,13 @@ class RideJourneyEndToEndTest {
         BlockingQueue<Map<?, ?>> outsiderMessages = listen(outsider);
         Thread.sleep(500); // let the subscriptions register before the first broadcast
 
-        Instant firstFix = Instant.now().minusSeconds(60);
-        for (int i = 0; i <= 4; i++) {
+        Instant firstFix = Instant.now().minusSeconds(110);
+        List<double[]> fixes = fixesUpToPickup(route, 4);
+        for (int i = 0; i < fixes.size(); i++) {
             ok(post(driver, "/api/v1/rides/" + rideId + "/location", Map.of(
-                    "latitude", route.get(i).lat(),
-                    "longitude", route.get(i).lng(),
-                    "recordedAt", firstFix.plusSeconds(13L * i).toString())));
+                    "latitude", fixes.get(i)[0],
+                    "longitude", fixes.get(i)[1],
+                    "recordedAt", firstFix.plusSeconds(20L * i).toString())));
         }
 
         Map<?, ?> pushed = riderMessages.poll(10, TimeUnit.SECONDS);
@@ -196,6 +199,23 @@ class RideJourneyEndToEndTest {
     @Test
     void protectedEndpoint_withoutToken_is401() {
         assertThat(rest.getForEntity("/api/v1/bookings/mine", String.class).getStatusCode().value()).isEqualTo(401);
+    }
+
+    /**
+     * The route's own vertices up to the pickup, plus one fix about 150 m short of it. Vertices can
+     * be further apart than the 500 m "approaching" radius, which would skip straight to "arrived".
+     */
+    static List<double[]> fixesUpToPickup(List<RoutePoint> route, int pickup) {
+        List<double[]> fixes = new ArrayList<>();
+        for (int i = 0; i < pickup; i++) {
+            fixes.add(new double[]{route.get(i).lat(), route.get(i).lng()});
+        }
+        RoutePoint from = route.get(pickup - 1);
+        RoutePoint to = route.get(pickup);
+        double f = 1 - 150 / GeoMath.haversineMeters(from.lat(), from.lng(), to.lat(), to.lng());
+        fixes.add(new double[]{from.lat() + f * (to.lat() - from.lat()), from.lng() + f * (to.lng() - from.lng())});
+        fixes.add(new double[]{to.lat(), to.lng()});
+        return fixes;
     }
 
     private String newUser(String name, String phone) {
