@@ -701,7 +701,9 @@ class BookingServiceImplTest {
         driver.setGender("FEMALE");
         passenger.setGender("female");
 
-        bookingService.requestBooking(passengerId, rideId, validRequest());
+        BookingCreateRequest request = validRequest();
+        request.setSeatsRequested(1);
+        bookingService.requestBooking(passengerId, rideId, request);
 
         verify(bookingRepository).saveAndFlush(any());
     }

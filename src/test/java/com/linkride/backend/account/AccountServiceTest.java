@@ -60,6 +60,7 @@ class AccountServiceTest {
     @Mock private TrustedContactRepository trustedContacts;
     @Mock private TripLinkRepository tripLinks;
     @Mock private SosEventRepository sosEvents;
+    @Mock private com.linkride.backend.safety.AdminLog adminLog;
     @InjectMocks private AccountService service;
 
     private final User student = new User();

@@ -91,6 +91,10 @@ public class SosService {
         SosEvent saved = sosEvents.save(event);
 
         Set<UUID> recipients = recipients(college);
+        // The driver may be an admin or the safety contact, and may be what the SOS is about.
+        if (!isDriver) {
+            recipients.remove(ride.getDriver().getId());
+        }
         String body = alertText(raiser, ride, saved);
         recipients.forEach(recipient -> eventPublisher.publishEvent(new NotificationEvent(
                 recipient, NotificationCategory.SYSTEM, NotificationEvent.SOS_RAISED,
@@ -137,6 +141,9 @@ public class SosService {
         String contact = college.getSafetyContactEmail();
         if (contact != null) {
             userRepository.findByCollegeEmailIgnoreCase(contact)
+                    .filter(user -> user.getRemovedAt() == null && user.getDeletedAt() == null)
+                    .filter(user -> user.getCollege() != null
+                            && college.getCollegeId().equals(user.getCollege().getCollegeId()))
                     .ifPresent(user -> recipients.add(user.getId()));
         }
         return recipients;

@@ -62,6 +62,12 @@ public class SafetyController {
         return Map.of("token", token, "path", TRIP_LINKS + token);
     }
 
+    @DeleteMapping("/api/v1/rides/{rideId}/trip-link")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeTripLink(@PathVariable UUID rideId, Authentication authentication) {
+        tripLinks.revoke(userId(authentication), rideId);
+    }
+
     /** No login: the token is the permission. */
     @GetMapping(TRIP_LINKS + "{token}")
     public SharedTrip sharedTrip(@PathVariable String token) {

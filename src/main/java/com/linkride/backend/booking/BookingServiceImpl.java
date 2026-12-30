@@ -83,6 +83,11 @@ public class BookingServiceImpl implements BookingService {
 
         int seatsRequested = request.getSeatsRequested() != null ? request.getSeatsRequested() : 1;
 
+        // Only the person asking is checked, so they cannot bring others onto a same-gender ride.
+        if (ride.isSameGenderOnly() && seatsRequested > 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A same-gender ride takes one seat per person");
+        }
+
         if (ride.getAvailableSeats() < seatsRequested) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough seats available on this ride");
         }
@@ -216,6 +221,9 @@ public class BookingServiceImpl implements BookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Your college's LinkRide licence does not cover this ride");
         }
+
+        // A suspended or removed driver must not be handed a new rider's phone number.
+        CollegeAccess.collegeIdOf(ride.getDriver());
 
         if (reportRepository.hiddenFrom(driverId).contains(booking.getPassenger().getId())
                 || reportRepository.ridesWithSomeoneHiddenFrom(booking.getPassenger().getId())
