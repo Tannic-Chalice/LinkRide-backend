@@ -4,6 +4,7 @@ import com.linkride.backend.ride.Ride;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -32,6 +33,9 @@ public class BookingResponse {
 
     private BookingRideSummaryDto ride;
 
+    /** Whole rupees for this rider's stretch, or null when the ride has no route. Display only. */
+    private BigDecimal fareEstimate;
+
     public static BookingResponse from(Booking booking) {
         return BookingResponse.builder()
                 .bookingId(booking.getBookingId())
@@ -50,6 +54,8 @@ public class BookingResponse {
                 .cancelledAt(booking.getCancelledAt())
                 .cancelledBy(booking.getCancelledBy())
                 .ride(rideSummary(booking.getRide()))
+                .fareEstimate(FareCalculator.estimate(
+                        booking.getRide().getRouteGeometry(), booking, FareSettings.driverCostPerKm()))
                 .build();
     }
 
