@@ -4,6 +4,7 @@ import com.linkride.backend.ride.Ride;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -14,6 +15,8 @@ public class BookingResponse {
     private UUID bookingId;
     private UUID rideId;
     private UUID passengerId;
+    /** Only set while the booking is ACCEPTED or CHECKED_IN. */
+    private String passengerPhone;
     private Integer seatsRequested;
 
     private double pickupLat;
@@ -32,11 +35,18 @@ public class BookingResponse {
 
     private BookingRideSummaryDto ride;
 
+    /** Whole rupees for this rider's stretch, or null when the ride has no route. Display only. */
+    private BigDecimal fareEstimate;
+
     public static BookingResponse from(Booking booking) {
+        // Phone numbers are shared only while the two still have a ride to coordinate.
+        boolean active = booking.getStatus() == BookingStatus.ACCEPTED || booking.getStatus() == BookingStatus.CHECKED_IN;
+
         return BookingResponse.builder()
                 .bookingId(booking.getBookingId())
                 .rideId(booking.getRide().getRideId())
                 .passengerId(booking.getPassenger().getId())
+                .passengerPhone(active ? booking.getPassenger().getPhoneNumber() : null)
                 .seatsRequested(booking.getSeatsRequested())
                 .pickupLat(booking.getPickupLat())
                 .pickupLng(booking.getPickupLng())
@@ -49,15 +59,18 @@ public class BookingResponse {
                 .decidedAt(booking.getDecidedAt())
                 .cancelledAt(booking.getCancelledAt())
                 .cancelledBy(booking.getCancelledBy())
-                .ride(rideSummary(booking.getRide()))
+                .ride(rideSummary(booking.getRide(), active))
+                .fareEstimate(FareCalculator.estimate(
+                        booking.getRide().getRouteGeometry(), booking, FareSettings.driverCostPerKm()))
                 .build();
     }
 
-    private static BookingRideSummaryDto rideSummary(Ride ride) {
+    private static BookingRideSummaryDto rideSummary(Ride ride, boolean active) {
         return BookingRideSummaryDto.builder()
                 .rideId(ride.getRideId())
                 .driverId(ride.getDriver().getId())
                 .driverName(ride.getDriver().getFullName())
+                .driverPhone(active ? ride.getDriver().getPhoneNumber() : null)
                 .pickupName(ride.getPickup().getName())
                 .destinationName(ride.getDestination().getName())
                 .departureTime(ride.getDepartureTime())

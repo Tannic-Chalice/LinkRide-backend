@@ -182,6 +182,9 @@ class LocationUpdateServiceTest {
         Booking booking = new Booking();
         booking.setBookingId(bookingId);
         booking.setStatus(BookingStatus.ACCEPTED);
+        User rider = new User();
+        rider.setId(UUID.randomUUID());
+        booking.setPassenger(rider);
 
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         when(liveRideStateStore.get(rideId)).thenReturn(Optional.empty());
@@ -215,7 +218,7 @@ class LocationUpdateServiceTest {
     }
 
     @Test
-    void updateLocation_accepted_broadcastsPassengerEtaOnlyToCheckedInPassengers() {
+    void updateLocation_pushesToWaitingAndBoardedRiders() {
         UUID checkedInBookingId = UUID.randomUUID();
         UUID checkedInPassengerId = UUID.randomUUID();
         User checkedInPassenger = new User();
@@ -229,7 +232,9 @@ class LocationUpdateServiceTest {
         Booking acceptedBooking = new Booking();
         acceptedBooking.setBookingId(acceptedBookingId);
         acceptedBooking.setStatus(BookingStatus.ACCEPTED);
-        acceptedBooking.setPassenger(new User());
+        User waiting = new User();
+        waiting.setId(UUID.randomUUID());
+        acceptedBooking.setPassenger(waiting);
 
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         when(liveRideStateStore.get(rideId)).thenReturn(Optional.empty());
@@ -244,7 +249,7 @@ class LocationUpdateServiceTest {
         service.updateLocation(driverId, rideId, request(12.9716, 77.604, Instant.now()));
 
         verify(liveTrackingBroadcaster).pushToUser(eq(checkedInPassengerId), any(PassengerEtaView.class));
-        verify(liveTrackingBroadcaster, never()).pushToUser(eq(acceptedBooking.getPassenger().getId()), any());
+        verify(liveTrackingBroadcaster).pushToUser(waiting.getId(), acceptedView);
     }
 
     @Test
@@ -284,28 +289,65 @@ class LocationUpdateServiceTest {
         assertThat(snapshot.rideId()).isEqualTo(rideId);
     }
 
-    @Test
-    void getSnapshot_callerIsACheckedInPassenger_isAllowed() {
-        UUID passengerId = UUID.randomUUID();
-        LiveRideState state = new LiveRideState(rideId, 12.9716, 77.602, Instant.now(), new java.util.HashMap<>());
+    private Booking riderBooking(UUID passengerId, BookingStatus status) {
+        User passenger = new User();
+        passenger.setId(passengerId);
+        Booking booking = new Booking();
+        booking.setBookingId(UUID.randomUUID());
+        booking.setPassenger(passenger);
+        booking.setStatus(status);
+        return booking;
+    }
+
+    private void givenLastFix() {
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
-        when(bookingRepository.existsByRide_RideIdAndPassenger_IdAndStatus(rideId, passengerId, BookingStatus.CHECKED_IN))
-                .thenReturn(true);
-        when(liveRideStateStore.get(rideId)).thenReturn(Optional.of(state));
+        when(liveRideStateStore.get(rideId)).thenReturn(Optional.of(
+                new LiveRideState(rideId, 12.9716, 77.602, Instant.now(), new java.util.HashMap<>())));
+    }
+
+    @Test
+    void getSnapshot_boardedRider_isAllowed() {
+        UUID passengerId = UUID.randomUUID();
+        givenLastFix();
+        when(bookingRepository.findBoardingCandidatesForRide(rideId))
+                .thenReturn(List.of(riderBooking(passengerId, BookingStatus.CHECKED_IN)));
+
+        assertThat(service.getSnapshot(passengerId, rideId).rideId()).isEqualTo(rideId);
+    }
+
+    @Test
+    void getSnapshot_waitingRider_isAllowed() {
+        UUID passengerId = UUID.randomUUID();
+        givenLastFix();
+        when(bookingRepository.findBoardingCandidatesForRide(rideId))
+                .thenReturn(List.of(riderBooking(passengerId, BookingStatus.ACCEPTED)));
+
+        assertThat(service.getSnapshot(passengerId, rideId).rideId()).isEqualTo(rideId);
+    }
+
+    @Test
+    void getSnapshot_rider_seesOnlyOwnEta() {
+        UUID passengerId = UUID.randomUUID();
+        Booking own = riderBooking(passengerId, BookingStatus.ACCEPTED);
+        Booking other = riderBooking(UUID.randomUUID(), BookingStatus.ACCEPTED);
+        givenLastFix();
+        when(bookingRepository.findBoardingCandidatesForRide(rideId)).thenReturn(List.of(own, other));
+        for (Booking booking : List.of(own, other)) {
+            when(etaEngine.etaForBooking(any(), any(), eq(booking), any())).thenReturn(Optional.of(
+                    new PassengerEtaView(booking.getBookingId(), StopType.PICKUP, Instant.now(), ArrivalState.EN_ROUTE)));
+        }
 
         RideProgressSnapshot snapshot = service.getSnapshot(passengerId, rideId);
 
-        assertThat(snapshot.rideId()).isEqualTo(rideId);
+        assertThat(snapshot.passengerEtas()).extracting(PassengerEtaView::bookingId)
+                .containsExactly(own.getBookingId());
     }
 
     @Test
     void getSnapshot_callerIsAnUnrelatedUser_throwsForbidden() {
-        UUID strangerId = UUID.randomUUID();
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
-        when(bookingRepository.existsByRide_RideIdAndPassenger_IdAndStatus(rideId, strangerId, BookingStatus.CHECKED_IN))
-                .thenReturn(false);
 
-        assertThatThrownBy(() -> service.getSnapshot(strangerId, rideId))
+        assertThatThrownBy(() -> service.getSnapshot(UUID.randomUUID(), rideId))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("403");
     }
@@ -318,6 +360,15 @@ class LocationUpdateServiceTest {
         assertThatThrownBy(() -> service.getSnapshot(driverId, rideId))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("404");
+    }
+
+    @Test
+    void updateLocation_isTransactional() throws Exception {
+        // Arrival notifications are delivered by an AFTER_COMMIT listener, so with no
+        // transaction around this method they are silently dropped.
+        assertThat(LocationUpdateService.class
+                .getMethod("updateLocation", UUID.class, UUID.class, LocationUpdateRequest.class)
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
     }
 
 }

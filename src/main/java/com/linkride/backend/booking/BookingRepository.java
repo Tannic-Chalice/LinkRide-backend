@@ -57,7 +57,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
      */
     @Modifying
     @Query("""
-            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.CANCELLED,
+            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.CANCELLED, b.version = b.version + 1,
                    b.cancelledAt = CURRENT_TIMESTAMP,
                    b.cancelledBy = com.linkride.backend.booking.CancelInitiator.DRIVER
             WHERE b.ride.rideId = :rideId
@@ -75,21 +75,20 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
      */
     @Modifying
     @Query("""
-            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.EXPIRED
+            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.EXPIRED, b.version = b.version + 1
             WHERE b.ride.rideId = :rideId
               AND b.status = com.linkride.backend.booking.BookingStatus.PENDING
             """)
     int expireAllPendingBookingsForRide(@Param("rideId") UUID rideId);
 
     /**
-     * Driver explicitly started the ride (RideService.startRide, Phase 4.6) — any booking still
-     * {@code ACCEPTED} at that moment was accepted but never boarded before the driver moved on.
-     * Distinct from {@code EXPIRED}: the driver did make a decision here — the passenger simply
-     * never checked in in time.
+     * Ride completion: riders never picked up become {@code NO_SHOW}. Must run before
+     * {@link #completeAllCheckedInBookingsForRide}: if a check-in is still committing, this update
+     * waits for it and skips the row, and the later statement then completes it.
      */
     @Modifying
     @Query("""
-            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.NO_SHOW
+            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.NO_SHOW, b.version = b.version + 1
             WHERE b.ride.rideId = :rideId
               AND b.status = com.linkride.backend.booking.BookingStatus.ACCEPTED
             """)
@@ -106,7 +105,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
      */
     @Modifying
     @Query("""
-            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.COMPLETED
+            UPDATE Booking b SET b.status = com.linkride.backend.booking.BookingStatus.COMPLETED, b.version = b.version + 1
             WHERE b.ride.rideId = :rideId
               AND b.status = com.linkride.backend.booking.BookingStatus.CHECKED_IN
             """)
@@ -126,10 +125,4 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
                                 com.linkride.backend.booking.BookingStatus.CHECKED_IN)
             """)
     List<Booking> findBoardingCandidatesForRide(@Param("rideId") UUID rideId);
-
-    /**
-     * Live-tracking authorization check (Phase 7 §12) — is this caller a checked-in passenger on
-     * this ride, i.e. allowed to pull {@code GET /rides/{rideId}/tracking}.
-     */
-    boolean existsByRide_RideIdAndPassenger_IdAndStatus(UUID rideId, UUID passengerId, BookingStatus status);
 }

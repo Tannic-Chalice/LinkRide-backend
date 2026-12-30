@@ -60,4 +60,10 @@ public class BoardingController {
         BookingResponse response = boardingService.verifyOtp(driverId, bookingId, request.getOtp());
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/no-show")
+    public ResponseEntity<BookingResponse> markNoShow(@PathVariable UUID bookingId, Authentication authentication) {
+        UUID driverId = UUID.fromString(authentication.getName());
+        return ResponseEntity.ok(boardingService.markNoShow(driverId, bookingId));
+    }
 }

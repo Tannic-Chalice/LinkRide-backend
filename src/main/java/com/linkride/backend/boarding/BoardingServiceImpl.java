@@ -84,7 +84,7 @@ public class BoardingServiceImpl implements BoardingService {
     /**
      * Shared preconditions for both {@link #issueQr} and {@link #refreshQr}: only the ride's own
      * driver may issue a QR, only for a booking that's actually boardable — {@code ACCEPTED}, on a
-     * ride still {@code SCHEDULED}.
+     * ride still {@code SCHEDULED} or {@code IN_PROGRESS}.
      */
     private Booking loadAuthorizedBoardableBooking(UUID driverId, UUID bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
@@ -101,7 +101,7 @@ public class BoardingServiceImpl implements BoardingService {
                     HttpStatus.CONFLICT, "This booking is not accepted, so it cannot be boarded");
         }
 
-        if (ride.getStatus() != RideStatus.SCHEDULED) {
+        if (!isOpenForBoarding(ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer open for boarding");
         }
 
@@ -150,7 +150,7 @@ public class BoardingServiceImpl implements BoardingService {
         }
 
         Ride ride = booking.getRide();
-        if (ride.getStatus() != RideStatus.SCHEDULED) {
+        if (!isOpenForBoarding(ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer open for boarding");
         }
 
@@ -207,7 +207,7 @@ public class BoardingServiceImpl implements BoardingService {
      * {@code @Version}-based guarantee applies here too.
      */
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = WrongOtpException.class)
     public BookingResponse verifyOtp(UUID driverId, UUID bookingId, String submittedOtp) {
         Booking booking = loadAuthorizedBoardableBooking(driverId, bookingId);
 
@@ -229,11 +229,43 @@ public class BoardingServiceImpl implements BoardingService {
             verification.setOtpAttempts(verification.getOtpAttempts() + 1);
             boardingVerificationRepository.save(verification);
             int remaining = boardingProperties.getOtpMaxAttempts() - verification.getOtpAttempts();
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Incorrect OTP, " + remaining + " attempt(s) remaining");
+            throw new WrongOtpException("Incorrect OTP, " + remaining + " attempt(s) remaining");
         }
 
         completeCheckIn(booking, verification, CheckedInVia.OTP);
+
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    @Transactional
+    public BookingResponse markNoShow(UUID driverId, UUID bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        Ride ride = booking.getRide();
+
+        if (!ride.getDriver().getId().equals(driverId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
+        }
+        if (ride.getStatus() != RideStatus.IN_PROGRESS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A no-show can only be marked while the ride is in progress");
+        }
+        if (booking.getStatus() != BookingStatus.ACCEPTED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is not waiting to be picked up");
+        }
+
+        booking.setStatus(BookingStatus.NO_SHOW);
+        try {
+            bookingRepository.saveAndFlush(booking);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking was already updated by another request");
+        }
+
+        eventPublisher.publishEvent(new NotificationEvent(
+                booking.getPassenger().getId(), NotificationCategory.BOARDING, "BOOKING_NO_SHOW",
+                "Marked as not picked up",
+                "Your driver marked you as not at the pickup point.",
+                "BOOKING", booking.getBookingId()));
 
         return BookingResponse.from(booking);
     }
@@ -270,6 +302,11 @@ public class BoardingServiceImpl implements BoardingService {
                 .canStartRide(ride.getStatus() == RideStatus.SCHEDULED)
                 .passengers(passengers)
                 .build();
+    }
+
+    /** Riders can board before the ride starts or be picked up along the route once it has. */
+    private boolean isOpenForBoarding(Ride ride) {
+        return ride.getStatus() == RideStatus.SCHEDULED || ride.getStatus() == RideStatus.IN_PROGRESS;
     }
 
     private BoardingVerification findOrCreateVerification(Booking booking) {

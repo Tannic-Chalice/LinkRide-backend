@@ -38,7 +38,7 @@ public class DevToolsProperties {
     /** Of accepted bookings, fraction that get boarded via QR vs. OTP vs. left as a no-show. */
     private double qrCheckInRate = 0.55;
     private double otpCheckInRate = 0.25;
-    // remainder becomes NO_SHOW once the ride starts
+    // remainder becomes NO_SHOW once the ride completes
 
     /** Fraction of eligible rides driven all the way through start -> complete. */
     private double rideCompletionRate = 0.5;

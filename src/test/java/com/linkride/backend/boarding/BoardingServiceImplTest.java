@@ -200,7 +200,7 @@ class BoardingServiceImplTest {
 
     @Test
     void issueQr_rideNotScheduled_throws409() {
-        ride.setStatus(RideStatus.IN_PROGRESS);
+        ride.setStatus(RideStatus.COMPLETED);
 
         assertThatThrownBy(() -> boardingService.issueQr(driverId, bookingId))
                 .isInstanceOf(ResponseStatusException.class)
@@ -371,7 +371,7 @@ class BoardingServiceImplTest {
     void checkInWithToken_rideNotScheduled_throws409() {
         BoardingToken token = consumableToken();
         when(boardingTokenRepository.findByToken("scan-me")).thenReturn(Optional.of(token));
-        ride.setStatus(RideStatus.IN_PROGRESS);
+        ride.setStatus(RideStatus.COMPLETED);
 
         assertThatThrownBy(() -> boardingService.checkInWithToken(passengerId, "scan-me"))
                 .isInstanceOf(ResponseStatusException.class)
@@ -469,6 +469,88 @@ class BoardingServiceImplTest {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    void issueQr_rideInProgress_mintsToken() {
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        assertThat(boardingService.issueQr(driverId, bookingId).getToken()).isNotBlank();
+    }
+
+    @Test
+    void checkInWithToken_rideInProgress_checksIn() {
+        when(boardingTokenRepository.findByToken("scan-me")).thenReturn(Optional.of(consumableToken()));
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        boardingService.checkInWithToken(passengerId, "scan-me");
+
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CHECKED_IN);
+    }
+
+    @Test
+    void verifyOtp_rideInProgress_checksIn() {
+        when(boardingVerificationRepository.findByBooking_BookingId(bookingId))
+                .thenReturn(Optional.of(verificationWithOtp("123456")));
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        boardingService.verifyOtp(driverId, bookingId, "123456");
+
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CHECKED_IN);
+    }
+
+    @Test
+    void markNoShow_inProgress_setsNoShowAndNotifiesPassenger() {
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        var response = boardingService.markNoShow(driverId, bookingId);
+
+        assertThat(response.getStatus()).isEqualTo(BookingStatus.NO_SHOW);
+        ArgumentCaptor<com.linkride.backend.notification.NotificationEvent> captor =
+                ArgumentCaptor.forClass(com.linkride.backend.notification.NotificationEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().recipientUserId()).isEqualTo(passengerId);
+        assertThat(captor.getValue().type()).isEqualTo("BOOKING_NO_SHOW");
+        assertThat(captor.getValue().category())
+                .isEqualTo(com.linkride.backend.notification.NotificationCategory.BOARDING);
+    }
+
+    @Test
+    void markNoShow_notDriver_throws403() {
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        assertThatThrownBy(() -> boardingService.markNoShow(passengerId, bookingId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("do not drive");
+    }
+
+    @Test
+    void markNoShow_rideScheduled_throws409() {
+        assertThatThrownBy(() -> boardingService.markNoShow(driverId, bookingId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409");
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.ACCEPTED);
+    }
+
+    @Test
+    void markNoShow_checkedIn_throws409() {
+        ride.setStatus(RideStatus.IN_PROGRESS);
+        booking.setStatus(BookingStatus.CHECKED_IN);
+
+        assertThatThrownBy(() -> boardingService.markNoShow(driverId, bookingId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409");
+    }
+
+    @Test
+    void markNoShow_concurrentUpdate_throws409() {
+        ride.setStatus(RideStatus.IN_PROGRESS);
+        when(bookingRepository.saveAndFlush(any(Booking.class)))
+                .thenThrow(new org.springframework.orm.ObjectOptimisticLockingFailureException(Booking.class, bookingId));
+
+        assertThatThrownBy(() -> boardingService.markNoShow(driverId, bookingId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("already updated");
     }
 
     @Test
@@ -632,5 +714,18 @@ class BoardingServiceImplTest {
         assertThatThrownBy(() -> boardingService.getBoardingStatus(strangerId, rideId))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("do not drive");
+    }
+
+    @Test
+    void verifyOtp_wrongCode_doesNotRollBackTheAttemptCount() throws Exception {
+        var method = BoardingServiceImpl.class.getMethod("verifyOtp", UUID.class, UUID.class, String.class);
+        var transaction = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                .getTransactionAttribute(method, BoardingServiceImpl.class);
+
+        assertThat(transaction).isNotNull();
+        assertThat(transaction.rollbackOn(new WrongOtpException("Incorrect OTP"))).isFalse();
+        // Every other failure, including a lost optimistic-lock race, must still roll back.
+        assertThat(transaction.rollbackOn(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT))).isTrue();
     }
 }
