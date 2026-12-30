@@ -18,6 +18,8 @@ public class BookingRideSummaryDto {
     private UUID rideId;
     private UUID driverId;
     private String driverName;
+    /** Only set while the booking is ACCEPTED or CHECKED_IN. */
+    private String driverPhone;
     private String pickupName;
     private String destinationName;
     private OffsetDateTime departureTime;

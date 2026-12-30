@@ -50,4 +50,27 @@ class BookingResponseTest {
     void from_includesFareEstimate() {
         assertThat(BookingResponse.from(booking(BookingStatus.PENDING)).getFareEstimate()).isEqualByComparingTo("40");
     }
+
+    @Test
+    void from_activeBooking_sharesBothPhoneNumbers() {
+        for (BookingStatus status : List.of(BookingStatus.ACCEPTED, BookingStatus.CHECKED_IN)) {
+            BookingResponse response = BookingResponse.from(booking(status));
+
+            assertThat(response.getPassengerPhone()).isEqualTo("9000000002");
+            assertThat(response.getRide().getDriverPhone()).isEqualTo("9000000001");
+        }
+    }
+
+    @Test
+    void from_inactiveBooking_hidesPhoneNumbers() {
+        for (BookingStatus status : BookingStatus.values()) {
+            if (status == BookingStatus.ACCEPTED || status == BookingStatus.CHECKED_IN) {
+                continue;
+            }
+            BookingResponse response = BookingResponse.from(booking(status));
+
+            assertThat(response.getPassengerPhone()).as(status.name()).isNull();
+            assertThat(response.getRide().getDriverPhone()).as(status.name()).isNull();
+        }
+    }
 }
