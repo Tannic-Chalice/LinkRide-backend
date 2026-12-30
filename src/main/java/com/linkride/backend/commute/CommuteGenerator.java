@@ -51,7 +51,14 @@ public class CommuteGenerator {
     public int generate(OffsetDateTime now) {
         int posted = 0;
         for (UUID scheduleId : commutes.findScheduleIds()) {
-            for (OffsetDateTime departure : transaction.execute(tx -> wanted(scheduleId, now))) {
+            List<OffsetDateTime> departures;
+            try {
+                departures = transaction.execute(tx -> wanted(scheduleId, now));
+            } catch (RuntimeException e) {
+                log.warn("Schedule {} could not be read: {}", scheduleId, e.getMessage());
+                continue;
+            }
+            for (OffsetDateTime departure : departures) {
                 try {
                     if (transaction.execute(tx -> post(scheduleId, departure))) {
                         posted++;

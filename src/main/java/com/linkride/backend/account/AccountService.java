@@ -1,5 +1,7 @@
 package com.linkride.backend.account;
 
+import com.linkride.backend.safety.AdminLog;
+import com.linkride.backend.safety.AdminActionType;
 import com.linkride.backend.safety.Aboard;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
@@ -50,6 +52,7 @@ public class AccountService {
     private final TrustedContactRepository trustedContacts;
     private final TripLinkRepository tripLinks;
     private final SosEventRepository sosEvents;
+    private final AdminLog adminLog;
 
     /**
      * Erases who the student was and keeps what they did, so totals and reports stay right. The login is
@@ -82,7 +85,10 @@ public class AccountService {
         deviceTokenRepository.deleteByUserId(userId);
         notificationRepository.deleteByRecipientUserId(userId);
         preferenceRepository.deleteByUserId(userId);
-        adminRepository.findById(userId).ifPresent(adminRepository::delete);
+        adminRepository.findById(userId).ifPresent(admin -> {
+            adminRepository.delete(admin);
+            adminLog.record(admin.getCollegeId(), userId, AdminActionType.ADMIN_REMOVED, userId, userId, null);
+        });
         trustedContacts.deleteById(userId);
         tripLinks.deleteByCreatedBy(userId);
         sosEvents.eraseRaiserLocation(userId);

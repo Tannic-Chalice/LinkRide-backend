@@ -1,5 +1,7 @@
 package com.linkride.backend.operator;
 
+import java.util.stream.Collectors;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -15,7 +17,8 @@ public class OperatorAccess {
     private final Set<UUID> operatorIds;
 
     public OperatorAccess(@Value("${linkride.operators:}") Set<UUID> operatorIds) {
-        this.operatorIds = Set.copyOf(operatorIds);
+        // A trailing comma in the setting arrives as an empty entry.
+        this.operatorIds = operatorIds.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }
 
     public void require(UUID userId) {

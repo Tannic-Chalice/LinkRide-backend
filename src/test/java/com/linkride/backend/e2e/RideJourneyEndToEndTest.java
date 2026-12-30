@@ -721,6 +721,15 @@ class RideJourneyEndToEndTest {
     }
 
     @Test
+    void rideTables_haveRowLevelSecurity() {
+        for (String table : List.of("public.rides", "public.ride_waypoints")) {
+            assertThat(jdbc.queryForObject(
+                    "SELECT relrowsecurity FROM pg_class WHERE oid = ?::regclass", Boolean.class, table))
+                    .as(table).isTrue();
+        }
+    }
+
+    @Test
     void colleges_haveRowLevelSecurity() {
         assertThat(jdbc.queryForObject(
                 "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.colleges'::regclass", Boolean.class)).isTrue();
@@ -880,6 +889,121 @@ class RideJourneyEndToEndTest {
         jdbc.update("UPDATE rides SET ended_at = now() - interval '31 minutes' WHERE ride_id = ?::uuid", rideId);
         assertThat(code(post(rider, "/api/v1/rides/" + rideId + "/sos", null))).isEqualTo(409);
         assertThat(rest.getForEntity(path, JsonNode.class).getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void left_tripLinksExpireAndCanBeTakenBack() {
+        College college = ownCollege("links.edu");
+        String driver = newUserAt(college, "Yara", "8000000101");
+        giveCar(driver, "KA01LF0101");
+        String rideId = offer(driver, java.time.Duration.ofMinutes(30));
+        String link = "/api/v1/rides/" + rideId + "/trip-link";
+        String path = ok(post(driver, link, null)).get("path").asText();
+
+        assertThat(code(exchange(driver, HttpMethod.DELETE, link, null))).isEqualTo(204);
+        assertThat(rest.getForEntity(path, JsonNode.class).getStatusCode().value()).isEqualTo(404);
+
+        path = ok(post(driver, link, null)).get("path").asText();
+        // Never started, or never completed: the link must still die.
+        jdbc.update("UPDATE rides SET departure_time = now() - interval '13 hours' WHERE ride_id = ?::uuid", rideId);
+        assertThat(rest.getForEntity(path, JsonNode.class).getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void left_aSameGenderRideIsOneSeatPerPerson() {
+        College college = ownCollege("oneseat.edu");
+        String driver = newUserAt(college, "Zoya", "8000000111");
+        String rider = newUserAt(college, "Anu", "8000000112");
+        giveCar(driver, "KA01LF0111");
+        for (String woman : List.of(driver, rider)) {
+            ok(exchange(woman, HttpMethod.PUT, "/api/v1/safety/gender", Map.of("gender", "female")));
+        }
+        String rideId = ok(post(driver, "/api/v1/rides", Map.of(
+                "pickup", place("Home", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
+                "departureTime", OffsetDateTime.now().plusHours(5).toString(),
+                "offeredSeats", 3, "sameGenderOnly", true))).get("rideId").asText();
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        RoutePoint end = route.get(route.size() - 1);
+
+        assertThat(code(post(rider, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 2,
+                "pickup", Map.of("latitude", route.get(0).lat(), "longitude", route.get(0).lng()),
+                "drop", Map.of("latitude", end.lat(), "longitude", end.lng()))))).isEqualTo(409);
+    }
+
+    @Test
+    void left_sosGoesOnlyToPeopleWhoShouldHaveIt() {
+        College college = ownCollege("alerts.edu");
+        ownerOf(college, "Badmin", "8000000121");
+        String driver = ownerOf(college, "Cdriver", "8000000122"); // an admin, and the one being driven from
+        String rider = newUserAt(college, "Dina", "8000000123");
+        newUser("Stranger", "8000000124"); // another college's account
+        jdbc.update("UPDATE colleges SET safety_contact_email = 'stranger@rvce.edu.in' WHERE college_id = ?",
+                college.getCollegeId());
+        giveCar(driver, "KA01LF0122");
+        String rideId = offer(driver, java.time.Duration.ofMinutes(30));
+        checkIn(driver, rider, seat(driver, rider, rideId));
+
+        assertThat(ok(post(rider, "/api/v1/rides/" + rideId + "/sos", null)).get("peopleAlerted").asInt())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void left_removedAndSuspendedPeopleDoNotGetThrough() {
+        College college = ownCollege("gates.edu");
+        String admin = ownerOf(college, "Eadmin", "8000000131");
+        String driver = newUserAt(college, "Fay", "8000000132");
+        String rider = newUserAt(college, "Gus", "8000000133");
+        giveCar(driver, "KA01LF0132");
+
+        // A suspension that ends before the ride leaves it standing, but the driver cannot take riders yet.
+        String rideId = offer(driver, java.time.Duration.ofDays(5));
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        RoutePoint end = route.get(route.size() - 1);
+        String pending = ok(post(rider, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 1,
+                "pickup", Map.of("latitude", route.get(0).lat(), "longitude", route.get(0).lng()),
+                "drop", Map.of("latitude", end.lat(), "longitude", end.lng())))).get("bookingId").asText();
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/suspend",
+                Map.of("until", OffsetDateTime.now().plusDays(1).toString())));
+        assertThat(code(post(driver, "/api/v1/bookings/" + pending + "/accept", null))).isEqualTo(403);
+
+        // No follow-up to someone the college removed.
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/reinstate", null));
+        ok(post(driver, "/api/v1/bookings/" + pending + "/accept", null));
+        checkIn(driver, rider, pending);
+        jdbc.update("UPDATE rides SET departure_time = now() WHERE ride_id = ?::uuid", rideId);
+        ok(post(driver, "/api/v1/rides/" + rideId + "/start", null));
+        ok(post(driver, "/api/v1/rides/" + rideId + "/complete", null));
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/remove", null));
+        assertThat(code(post(rider, "/api/v1/bookings/" + pending + "/follow-up",
+                Map.of("kind", "ITEM_LEFT_BEHIND", "message", "Keys")))).isEqualTo(409);
+    }
+
+    @Test
+    void left_operatorSetupAndTheAdminLog() {
+        when(supabaseAccounts.passwordIsCorrect(anyString(), anyString())).thenReturn(true);
+        College college = ownCollege("setup.edu");
+        String gone = newUserAt(college, "Hal", "8000000141");
+        String first = newUserAt(college, "Ivy", "8000000142");
+        String admins = "/api/v1/operator/colleges/" + college.getCollegeId() + "/admins";
+        jdbc.update("UPDATE users SET removed_at = now() WHERE id = ?::uuid", gone);
+
+        assertThat(code(post(OPERATOR, admins, Map.of("email", "hal@setup.edu")))).isEqualTo(409);
+        assertThat(code(post(OPERATOR, admins, Map.of("email", "ivy@setup.edu")))).isEqualTo(201);
+
+        String second = newUserAt(college, "Jon", "8000000143");
+        ok(post(first, "/api/v1/admin/admins", Map.of("email", "jon@setup.edu", "owner", true)));
+        ok(exchange(first, HttpMethod.DELETE, "/api/v1/account", Map.of("password", "x")));
+        assertThat(ok(get(second, "/api/v1/admin/log?size=50")).toString()).contains("ADMIN_REMOVED");
+
+        // A college moving domains keeps the old one for staff, in one correction.
+        ok(exchange(OPERATOR, HttpMethod.PUT, "/api/v1/operator/colleges/" + college.getCollegeId(), Map.of(
+                "name", "Setup", "emailDomain", "newsetup.edu", "campusLat", 12.9232, "campusLng", 77.50065,
+                "staffEmailDomains", List.of("setup.edu"))));
     }
 
     @Test

@@ -19,7 +19,9 @@ public final class StaffDomains {
     public static Set<String> claim(CollegeRepository colleges, Collection<String> domains, UUID collegeId) {
         Set<String> cleaned = domains.stream().map(EmailDomains::claimable).collect(Collectors.toSet());
         for (String domain : cleaned) {
-            boolean primary = colleges.findByEmailDomain(domain).isPresent();
+            boolean primary = colleges.findByEmailDomain(domain)
+                    .filter(other -> !other.getCollegeId().equals(collegeId))
+                    .isPresent();
             boolean elsewhere = colleges.findByStaffEmailDomain(domain)
                     .filter(other -> !other.getCollegeId().equals(collegeId))
                     .isPresent();

@@ -22,7 +22,9 @@ public class StaleSignups {
     public void clear(String email, String phone) {
         OffsetDateTime cutoff = OffsetDateTime.now().minusHours(CONFIRM_WITHIN_HOURS);
         for (User user : userRepository.findUnfinishedSignups(email, phone, cutoff)) {
-            if (supabase.isUnconfirmed(user.getId())) {
+            // Deleting a removed or restricted profile would let the person start clean.
+            if (user.getRemovedAt() == null && !user.isRestrictedAt(OffsetDateTime.now())
+                    && supabase.isUnconfirmed(user.getId())) {
                 userRepository.delete(user);
                 userRepository.flush();
                 supabase.deleteUser(user.getId());

@@ -45,6 +45,21 @@ class StaleSignupsTest {
     }
 
     @Test
+    void anAccountTheCollegeActedAgainst_isKeptEvenUnconfirmed() {
+        User user = new User();
+        user.setId(java.util.UUID.randomUUID());
+        user.setRemovedAt(java.time.OffsetDateTime.now());
+        org.mockito.Mockito.when(userRepository.findUnfinishedSignups(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(java.util.List.of(user));
+        org.mockito.Mockito.lenient().when(supabase.isUnconfirmed(user.getId())).thenReturn(true);
+
+        new StaleSignups(userRepository, supabase).clear("a@college.edu", "9876543210");
+
+        org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).delete(user);
+    }
+
+    @Test
     void aConfirmedAccount_isKept() {
         User user = found(false);
 

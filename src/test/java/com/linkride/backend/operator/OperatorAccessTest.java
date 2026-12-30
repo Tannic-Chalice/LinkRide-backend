@@ -26,4 +26,11 @@ class OperatorAccessTest {
         assertThatCode(() -> access.require(operator)).doesNotThrowAnyException();
         assertThatThrownBy(() -> access.require(UUID.randomUUID())).isInstanceOf(ResponseStatusException.class);
     }
+
+    @Test
+    void aTrailingCommaInTheSettingDoesNotStopTheServer() {
+        java.util.UUID operator = java.util.UUID.randomUUID();
+
+        new OperatorAccess(new java.util.HashSet<>(java.util.Arrays.asList(operator, null))).require(operator);
+    }
 }

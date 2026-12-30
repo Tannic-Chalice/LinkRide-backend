@@ -1,5 +1,6 @@
 package com.linkride.backend.operator;
 
+import java.time.OffsetDateTime;
 import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.ride.RideService;
 import com.linkride.backend.ride.RideRepository;
@@ -81,6 +82,10 @@ public class OperatorService {
                 .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "No account has that email"));
         if (user.getCollege() == null || !user.getCollege().getCollegeId().equals(collegeId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That account belongs to another college");
+        }
+        // An account that cannot use the admin pages would leave the college with no way to add another.
+        if (user.getRemovedAt() != null || user.isRestrictedAt(OffsetDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That account is removed, suspended or blocked");
         }
         repository.insertAdmin(user.getId(), collegeId);
     }

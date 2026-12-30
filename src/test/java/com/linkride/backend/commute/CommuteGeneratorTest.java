@@ -122,6 +122,15 @@ class CommuteGeneratorTest {
     }
 
     @Test
+    void aScheduleThatCannotBeReadDoesNotStopTheOthers() {
+        UUID broken = UUID.randomUUID();
+        when(commutes.findScheduleIds()).thenReturn(List.of(broken, first.getRideId()));
+        when(rides.findById(broken)).thenThrow(new IllegalStateException("bad schedule"));
+
+        assertThat(generator.generate(NOW)).isEqualTo(1);
+    }
+
+    @Test
     void aDateAlreadyDealtWithIsLeftAlone() {
         when(commutes.claim(first.getRideId(), TOMORROW)).thenReturn(0);
 

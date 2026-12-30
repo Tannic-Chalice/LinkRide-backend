@@ -1,5 +1,6 @@
 package com.linkride.backend.safety;
 
+import java.time.OffsetDateTime;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
@@ -55,7 +56,7 @@ public class TripLinkService {
     public SharedTrip view(String token) {
         TripLink link = tripLinks.findById(token).orElseThrow(TripLinkService::deadLink);
         Ride ride = rideRepository.findById(link.getRideId())
-                .filter(found -> (!isOver(found) || found.justCompleted()) && isOnRide(link.getCreatedBy(), found))
+                .filter(found -> isFollowable(found) && isOnRide(link.getCreatedBy(), found))
                 .orElseThrow(TripLinkService::deadLink);
         SharedTrip.Location location = liveRideStateStore.get(ride.getRideId())
                 .map(state -> new SharedTrip.Location(
@@ -63,6 +64,18 @@ public class TripLinkService {
                 .orElse(null);
         return new SharedTrip(ride.getStatus(), ride.getDriver().getFullName(),
                 ride.getVehicle().getNumberPlate(), location);
+    }
+
+    /** Takes the caller's link for this ride out of use; asking again makes a different one. */
+    @Transactional
+    public void revoke(UUID userId, UUID rideId) {
+        tripLinks.deleteByRideIdAndCreatedBy(rideId, userId);
+    }
+
+    /** A ride never started or never completed stops being followable half a day after it was due. */
+    private static boolean isFollowable(Ride ride) {
+        return ride.justCompleted() || !isOver(ride) && (ride.getDepartureTime() == null
+                || ride.getDepartureTime().isAfter(OffsetDateTime.now().minusHours(12)));
     }
 
     private boolean isOnRide(UUID userId, Ride ride) {

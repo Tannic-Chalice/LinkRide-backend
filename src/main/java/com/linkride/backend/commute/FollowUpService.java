@@ -62,7 +62,8 @@ public class FollowUpService {
         if (booking.getRide().getDepartureTime().plusDays(days).isBefore(OffsetDateTime.now())) {
             throw conflict("It is too long since this ride to follow up on it");
         }
-        if (users.findById(recipientId).orElseThrow(FollowUpService::noSuchBooking).getDeletedAt() != null) {
+        User recipient = users.findById(recipientId).orElseThrow(FollowUpService::noSuchBooking);
+        if (recipient.getDeletedAt() != null || recipient.getRemovedAt() != null) {
             throw conflict("That person has left LinkRide");
         }
         if (commutes.claimFollowUp(bookingId, senderId) == 0) {

@@ -10,4 +10,6 @@ public interface TripLinkRepository extends JpaRepository<TripLink, String> {
     Optional<TripLink> findByRideIdAndCreatedBy(UUID rideId, UUID createdBy);
 
     void deleteByCreatedBy(UUID createdBy);
+
+    void deleteByRideIdAndCreatedBy(UUID rideId, UUID createdBy);
 }
