@@ -78,6 +78,10 @@ public class Ride {
     @Column(name = "repeat_schedule", columnDefinition = "jsonb")
     private RepeatSchedule repeatSchedule;
 
+    /** Only students of the driver's gender can see or book it. */
+    @Column(name = "same_gender_only", nullable = false)
+    private boolean sameGenderOnly;
+
     @Column(name = "quiet_ride")
     private Boolean quietRide;
 

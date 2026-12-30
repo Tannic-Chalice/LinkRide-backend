@@ -9,6 +9,7 @@ import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.college.EmailDomains;
+import com.linkride.backend.entity.Gender;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -93,6 +94,8 @@ public class UserService {
             throw new IllegalArgumentException("Accept the current terms and privacy notice (version " + termsVersion + ")");
         }
 
+        String gender = Gender.normalize(request.getGender());
+
         // Looked up first, so a refused signup never creates a Supabase account.
         College college = collegeRepository.findByEmailDomain(EmailDomains.of(request.getEmail()))
                 .orElseThrow(() -> new IllegalArgumentException("Sign up with your college email"));
@@ -156,6 +159,7 @@ public class UserService {
         user.setPhoneNumber(request.getPhone());
         user.setIsVerified(false);
         user.setCollege(college);
+        user.setGender(gender);
         user.setTermsVersion(termsVersion);
         user.setTermsAcceptedAt(OffsetDateTime.now());
         holds.apply(user);

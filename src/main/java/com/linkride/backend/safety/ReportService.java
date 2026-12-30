@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -30,16 +31,23 @@ public class ReportService {
     private final UserRepository userRepository;
     private final AdminAccess adminAccess;
 
-    /** Reports the other person on one of the reporter's bookings, and keeps the two apart from now on. */
+    /**
+     * Reports the other person on one of the reporter's bookings, or the passenger of a booking on a ride the
+     * reporter also rode on, and keeps the two apart from now on.
+     */
     @Transactional
     public UUID file(UUID reporterId, UUID bookingId, String reason) {
         Booking booking = bookingRepository.findById(bookingId).orElseThrow(ReportService::noSuchBooking);
         UUID passengerId = booking.getPassenger().getId();
         UUID driverId = booking.getRide().getDriver().getId();
-        if (!reporterId.equals(passengerId) && !reporterId.equals(driverId)) {
+        UUID reportedId;
+        if (reporterId.equals(passengerId)) {
+            reportedId = driverId;
+        } else if (reporterId.equals(driverId) || areCoRiders(reporterId, booking)) {
+            reportedId = passengerId;
+        } else {
             throw noSuchBooking();
         }
-        UUID reportedId = reporterId.equals(passengerId) ? driverId : passengerId;
         User reporter = userRepository.findById(reporterId).orElseThrow(ReportService::noSuchBooking);
 
         Report report = new Report();
@@ -53,7 +61,25 @@ public class ReportService {
 
         cancelUpcoming(reporterId, reporterId, reportedId);
         cancelUpcoming(reporterId, reportedId, reporterId);
+        cancelSharedRides(reporterId, reportedId);
         return reportId;
+    }
+
+    /** The other passengers of a ride the caller rides on, so that one of them can be reported. */
+    @Transactional(readOnly = true)
+    public List<CoRider> coRiders(UUID userId, UUID rideId) {
+        List<Booking> riders = bookingRepository.findByRide_RideId(rideId).stream()
+                .filter(ReportService::rode)
+                .toList();
+        if (riders.stream().noneMatch(booking -> booking.getPassenger().getId().equals(userId))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found");
+        }
+        Set<UUID> hidden = reportRepository.hiddenFrom(userId);
+        return riders.stream()
+                .filter(booking -> !booking.getPassenger().getId().equals(userId)
+                        && !hidden.contains(booking.getPassenger().getId()))
+                .map(booking -> new CoRider(booking.getBookingId(), booking.getPassenger().getFullName()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -114,6 +140,32 @@ public class ReportService {
                 .map(Booking::getBookingId)
                 .toList()
                 .forEach(id -> bookingService.cancelBooking(reporterId, id));
+    }
+
+    private boolean areCoRiders(UUID reporterId, Booking theirs) {
+        return rode(theirs) && bookingRepository.findByRide_RideId(theirs.getRide().getRideId()).stream()
+                .anyMatch(mine -> mine.getPassenger().getId().equals(reporterId) && rode(mine));
+    }
+
+    /**
+     * Cancels the reporter's own upcoming bookings on rides the reported person is also booked on. Never the
+     * other way round: a report alone must not be able to throw someone off a ride.
+     */
+    private void cancelSharedRides(UUID reporterId, UUID reportedId) {
+        bookingRepository.findByPassenger_Id(reporterId).stream()
+                .filter(ReportService::notYetRidden)
+                .filter(mine -> bookingRepository.findByRide_RideId(mine.getRide().getRideId()).stream()
+                        .anyMatch(b -> b.getPassenger().getId().equals(reportedId) && rode(b)))
+                .map(Booking::getBookingId)
+                .toList()
+                .forEach(id -> bookingService.cancelBooking(reporterId, id));
+    }
+
+    /** Has, or had, a seat on the ride. */
+    private static boolean rode(Booking booking) {
+        BookingStatus status = booking.getStatus();
+        return status == BookingStatus.ACCEPTED || status == BookingStatus.CHECKED_IN
+                || status == BookingStatus.COMPLETED;
     }
 
     /** Includes a rider still waiting to be picked up on a ride that has started. */

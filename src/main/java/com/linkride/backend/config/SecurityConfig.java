@@ -6,6 +6,7 @@ import com.linkride.backend.filter.JwtAuthFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -61,6 +62,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/auth/**").permitAll()      // Login & Signup: open
                 .requestMatchers("/api/v1/users/test").permitAll()  // Legacy test endpoint: open
                 .requestMatchers("/api/v1/test").permitAll()        // Liveness check: open (Phase 5 §10 gap fix)
+                // A trip link is read by someone without an account; the unguessable token is the permission.
+                .requestMatchers(HttpMethod.GET, "/api/v1/trip-links/*").permitAll()
                 .requestMatchers("/error").permitAll()              // Allow Spring Boot error handling (prevents 403 on 400 errors)
                 // Health/info only -- deployment platforms probe these without a JWT (Phase 5 §8).
                 // The broader actuator surface (dev-only, see application-dev.properties) is

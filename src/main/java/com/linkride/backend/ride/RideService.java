@@ -82,6 +82,11 @@ public class RideService {
             throw new IllegalArgumentException("Rides must start or end at campus");
         }
 
+        boolean sameGenderOnly = Boolean.TRUE.equals(request.getSameGenderOnly());
+        if (sameGenderOnly && driver.getGender() == null) {
+            throw new IllegalArgumentException("Add your gender before offering a same-gender ride");
+        }
+
         List<GeoPointDto> waypointDtos = request.getWaypoints() != null ? request.getWaypoints() : List.of();
         RouteResult route = routeProvider.computeRoute(request.getPickup(), waypointDtos, request.getDestination());
 
@@ -95,6 +100,7 @@ public class RideService {
         ride.setTotalSeats(vehicle.getNoOfSeats());
         ride.setAvailableSeats(request.getOfferedSeats());
         ride.setRepeatSchedule(request.getRepeatSchedule());
+        ride.setSameGenderOnly(sameGenderOnly);
 
         if (request.getPreferences() != null) {
             ride.setQuietRide(request.getPreferences().getQuietRide());

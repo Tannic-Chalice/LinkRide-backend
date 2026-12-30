@@ -64,7 +64,8 @@ public class BookingServiceImpl implements BookingService {
         UUID collegeId = CollegeAccess.collegeIdOf(passenger);
         College rideCollege = ride.getDriver().getCollege();
         if (rideCollege == null || !rideCollege.getCollegeId().equals(collegeId)
-                || !Visibility.canSee(reportRepository.hiddenFrom(passengerId), ride)) {
+                || !Visibility.canSee(reportRepository.hiddenFrom(passengerId),
+                        reportRepository.ridesWithSomeoneHiddenFrom(passengerId), passenger, ride)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found");
         }
 
@@ -207,7 +208,10 @@ public class BookingServiceImpl implements BookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This rider is not from your college");
         }
 
-        if (reportRepository.hiddenFrom(driverId).contains(booking.getPassenger().getId())) {
+        if (reportRepository.hiddenFrom(driverId).contains(booking.getPassenger().getId())
+                || reportRepository.ridesWithSomeoneHiddenFrom(booking.getPassenger().getId())
+                        .contains(ride.getRideId())
+                || !Visibility.genderAllows(booking.getPassenger(), ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This request can no longer be accepted");
         }
 

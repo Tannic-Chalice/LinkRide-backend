@@ -18,5 +18,15 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
             """)
     Set<UUID> hiddenFrom(@Param("userId") UUID userId);
 
+    /** Rides carrying, as a passenger, someone this user never sees again. */
+    @Query("""
+            SELECT b.ride.rideId FROM Booking b, Report r
+            WHERE b.status IN (com.linkride.backend.booking.BookingStatus.ACCEPTED,
+                               com.linkride.backend.booking.BookingStatus.CHECKED_IN)
+              AND ((r.reporterId = :userId AND r.reportedId = b.passenger.id)
+                OR (r.reportedId = :userId AND r.reporterId = b.passenger.id))
+            """)
+    Set<UUID> ridesWithSomeoneHiddenFrom(@Param("userId") UUID userId);
+
     List<Report> findByCollegeIdOrderByCreatedAtDesc(UUID collegeId);
 }

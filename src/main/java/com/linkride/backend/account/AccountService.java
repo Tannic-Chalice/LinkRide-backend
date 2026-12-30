@@ -15,6 +15,9 @@ import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.safety.CollegeAdminRepository;
 import com.linkride.backend.safety.RestrictionService;
+import com.linkride.backend.safety.SosEventRepository;
+import com.linkride.backend.safety.TripLinkRepository;
+import com.linkride.backend.safety.TrustedContactRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,6 +45,9 @@ public class AccountService {
     private final CollegeAdminRepository adminRepository;
     private final RestrictionService restrictions;
     private final RestrictionHolds holds;
+    private final TrustedContactRepository trustedContacts;
+    private final TripLinkRepository tripLinks;
+    private final SosEventRepository sosEvents;
 
     /**
      * Erases who the student was and keeps what they did, so totals and reports stay right. The login is
@@ -70,6 +76,9 @@ public class AccountService {
         notificationRepository.deleteByRecipientUserId(userId);
         preferenceRepository.deleteByUserId(userId);
         adminRepository.findById(userId).ifPresent(adminRepository::delete);
+        trustedContacts.deleteById(userId);
+        tripLinks.deleteByCreatedBy(userId);
+        sosEvents.eraseRaiserLocation(userId);
 
         // Email and phone are unique and required, so they get placeholders. The college stays: totals use it.
         user.setFullName("Deleted user");

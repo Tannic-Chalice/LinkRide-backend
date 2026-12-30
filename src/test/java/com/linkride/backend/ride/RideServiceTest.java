@@ -475,4 +475,32 @@ class RideServiceTest {
 
         verify(bookingRepository, never()).completeAllCheckedInBookingsForRide(any(UUID.class));
     }
+
+    @Test
+    void createRide_sameGenderByADriverWithoutAGender_isRefused() {
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        RideCreateRequest request = validRequest();
+        request.setSameGenderOnly(true);
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Add your gender before offering a same-gender ride");
+        verify(rideRepository, never()).save(any(Ride.class));
+    }
+
+    @Test
+    void createRide_sameGender_isKeptOnTheRide() {
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        driver.setGender("FEMALE");
+        RideCreateRequest request = validRequest();
+        request.setSameGenderOnly(true);
+
+        rideService.createRide(driverId, request);
+
+        ArgumentCaptor<Ride> saved = ArgumentCaptor.forClass(Ride.class);
+        verify(rideRepository).save(saved.capture());
+        assertThat(saved.getValue().isSameGenderOnly()).isTrue();
+    }
 }

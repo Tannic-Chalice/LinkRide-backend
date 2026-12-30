@@ -37,10 +37,11 @@ public class BoardService {
         UUID collegeId = CollegeAccess.collegeIdOf(user);
 
         Set<UUID> hidden = reportRepository.hiddenFrom(userId);
+        Set<UUID> hiddenRides = reportRepository.ridesWithSomeoneHiddenFrom(userId);
 
         // Direction depends on distance from campus, so it is applied here rather than in the query.
         return rideRepository.findUpcomingForCollege(collegeId, userId, OffsetDateTime.now()).stream()
-                .filter(ride -> Visibility.canSee(hidden, ride))
+                .filter(ride -> Visibility.canSee(hidden, hiddenRides, user, ride))
                 .filter(ride -> campusRule.directionOf(user.getCollege(),
                                 GeoPoints.toDto(ride.getPickup()), GeoPoints.toDto(ride.getDestination()))
                         .filter(direction::equals)

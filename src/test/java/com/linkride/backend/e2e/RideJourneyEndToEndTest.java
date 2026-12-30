@@ -304,6 +304,134 @@ class RideJourneyEndToEndTest {
         assertThat(post(driver, "/api/v1/rides", ride).getStatusCode().value()).isEqualTo(403);
     }
 
+    @Test
+    void riderSafety_tripLinkSosSameGenderAndCoRiderReports() {
+        String driver = newUser("Meera", "9400000001");
+        String first = newUser("Nisha", "9400000002");
+        String second = newUser("Kiran", "9400000003");
+        String man = newUser("Arjun", "9400000004");
+        String admin = newUser("Principal", "9400000005");
+        String warden = newUser("Matron", "9400000006");
+        CollegeAdmin adminRow = new CollegeAdmin();
+        adminRow.setUserId(UUID.fromString(admin));
+        adminRow.setCollegeId(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow().getCollegeId());
+        adminRepository.save(adminRow);
+        Vehicle car = new Vehicle();
+        car.setOwner(userRepository.findById(UUID.fromString(driver)).orElseThrow());
+        car.setNumberPlate("KA41SF0001");
+        car.setCarMake("Tata");
+        car.setCarModel("Tiago");
+        car.setNoOfSeats(4);
+        car.setIsVerified(true);
+        vehicleRepository.save(car);
+
+        Map<String, Object> offer = new HashMap<>(Map.of(
+                "pickup", place("Home", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
+                "departureTime", OffsetDateTime.now().plusHours(2).toString(),
+                "offeredSeats", 3,
+                "sameGenderOnly", true));
+        assertThat(post(driver, "/api/v1/rides", offer).getStatusCode().value()).isEqualTo(400);
+        for (String woman : List.of(driver, first, second)) {
+            ok(exchange(woman, HttpMethod.PUT, "/api/v1/safety/gender", Map.of("gender", "female")));
+        }
+        assertThat(exchange(first, HttpMethod.PUT, "/api/v1/safety/gender", Map.of("gender", "male"))
+                .getStatusCode().value()).isEqualTo(409);
+        String rideId = ok(post(driver, "/api/v1/rides", offer)).get("rideId").asText();
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        RoutePoint start = route.get(0);
+        RoutePoint end = route.get(route.size() - 1);
+
+        // Unknown gender: not on the board, not in search, not bookable.
+        assertThat(ok(get(man, "/api/v1/board?direction=TO_CAMPUS")).toString()).doesNotContain(rideId);
+        assertThat(ok(post(man, "/api/v1/rides/search", Map.of(
+                "origin", place("Start", start.lat(), start.lng()),
+                "destination", place("End", end.lat(), end.lng()),
+                "desiredDepartureTime", offer.get("departureTime"),
+                "passengerCount", 1))).toString()).doesNotContain(rideId);
+        assertThat(post(man, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 1,
+                "pickup", Map.of("latitude", start.lat(), "longitude", start.lng()),
+                "drop", Map.of("latitude", end.lat(), "longitude", end.lng())))
+                .getStatusCode().value()).isEqualTo(404);
+        assertThat(ok(get(first, "/api/v1/board?direction=TO_CAMPUS")).toString()).contains(rideId);
+
+        String firstBooking = bookAndAccept(driver, first, rideId, start, end);
+        String secondBooking = bookAndAccept(driver, second, rideId, start, end);
+
+        ok(exchange(first, HttpMethod.PUT, "/api/v1/safety/trusted-contact",
+                Map.of("name", "Amma", "phone", "+91 98450 00000")));
+        assertThat(ok(get(first, "/api/v1/safety/trusted-contact")).get("name").asText()).isEqualTo("Amma");
+
+        String path = ok(post(first, "/api/v1/rides/" + rideId + "/trip-link", null)).get("path").asText();
+        assertThat(post(man, "/api/v1/rides/" + rideId + "/trip-link", null).getStatusCode().value())
+                .isEqualTo(404);
+        JsonNode beforeStart = ok(rest.getForEntity(path, JsonNode.class));
+        assertThat(beforeStart.get("driverName").asText()).isEqualTo("Meera");
+        assertThat(beforeStart.get("vehiclePlate").asText()).isEqualTo("KA41SF0001");
+        assertThat(beforeStart.get("location").isNull()).isTrue();
+        assertThat(beforeStart.toString()).doesNotContain("9400000001");
+        assertThat(post(first, "/api/v1/rides/" + rideId + "/sos", null).getStatusCode().value()).isEqualTo(409);
+
+        ok(exchange(admin, HttpMethod.PUT, "/api/v1/admin/safety-contact", Map.of("email", "Matron@rvce.edu.in")));
+        assertThat(get(first, "/api/v1/admin/sos").getStatusCode().value()).isEqualTo(403);
+        // Both board, so that the report below leaves them finishing this trip.
+        for (String booking : List.of(firstBooking, secondBooking)) {
+            String code = ok(post(driver, "/api/v1/bookings/" + booking + "/boarding/qr", null)).get("token").asText();
+            ok(post(booking.equals(firstBooking) ? first : second, "/api/v1/boarding/check-in", Map.of("token", code)));
+        }
+        ok(post(driver, "/api/v1/rides/" + rideId + "/start", null));
+        ok(post(driver, "/api/v1/rides/" + rideId + "/location", Map.of(
+                "latitude", start.lat(), "longitude", start.lng(), "recordedAt", Instant.now().toString())));
+        assertThat(ok(rest.getForEntity(path, JsonNode.class)).get("location").get("latitude").asDouble())
+                .isEqualTo(start.lat());
+
+        JsonNode receipt = ok(post(first, "/api/v1/rides/" + rideId + "/sos",
+                Map.of("latitude", start.lat(), "longitude", start.lng())));
+        // Every admin of the college (other tests here add some too), plus the safety contact.
+        assertThat(receipt.get("peopleAlerted").asInt())
+                .isEqualTo(adminRepository.findByCollegeId(adminRow.getCollegeId()).size() + 1);
+        for (String alerted : List.of(admin, warden)) {
+            eventuallyInbox(alerted, "SOS_RAISED");
+        }
+        JsonNode events = ok(get(admin, "/api/v1/admin/sos"));
+        assertThat(events.get(0).get("rideId").asText()).isEqualTo(rideId);
+        assertThat(events.get(0).get("raisedBy").get("name").asText()).isEqualTo("Nisha");
+        assertThat(events.get(0).get("currentDriverLocation").get("latitude").asDouble()).isEqualTo(start.lat());
+
+        JsonNode coRiders = ok(get(first, "/api/v1/rides/" + rideId + "/co-riders"));
+        assertThat(coRiders.size()).isEqualTo(1);
+        assertThat(coRiders.get(0).get("bookingId").asText()).isEqualTo(secondBooking);
+        ok(post(first, "/api/v1/reports", Map.of("bookingId", secondBooking, "reason", "Harassed me")));
+        assertThat(ok(get(admin, "/api/v1/admin/reports")).toString()).contains(second);
+        assertThat(ok(get(first, "/api/v1/rides/" + rideId + "/co-riders")).size()).isZero();
+        assertThat(status(driver, firstBooking)).isEqualTo("CHECKED_IN");
+
+        ok(post(driver, "/api/v1/rides/" + rideId + "/complete", null));
+        assertThat(rest.getForEntity(path, JsonNode.class).getStatusCode().value()).isEqualTo(404);
+
+        when(supabaseAccounts.passwordIsCorrect(anyString(), anyString())).thenReturn(true);
+        ok(exchange(first, HttpMethod.DELETE, "/api/v1/account", Map.of("password", "secret")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trusted_contacts WHERE user_id = ?::uuid",
+                Integer.class, first)).isZero();
+        assertThat(jdbc.queryForObject("SELECT raiser_lat FROM sos_events WHERE raised_by = ?::uuid",
+                Double.class, first)).isNull();
+        for (String table : List.of("trusted_contacts", "trip_links", "sos_events")) {
+            assertThat(jdbc.queryForObject("SELECT relrowsecurity FROM pg_class WHERE relname = ?",
+                    Boolean.class, table)).as(table).isTrue();
+        }
+    }
+
+    private void eventuallyInbox(String userId, String type) {
+        long deadline = System.currentTimeMillis() + 10_000;
+        String inbox;
+        do {
+            inbox = ok(get(userId, "/api/v1/notifications?size=100")).toString();
+        } while (!inbox.contains(type) && System.currentTimeMillis() < deadline);
+        assertThat(inbox).contains(type);
+    }
+
     /** Supabase serves public tables over its own REST API; row security keeps that API out. */
     @Test
     void accounts_aBlockedStudentLeaves_andTheBlockFollowsThem() {

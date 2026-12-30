@@ -23,4 +23,7 @@ public record NotificationEvent(
         String body,
         String relatedEntityType,
         UUID relatedEntityId) {
+
+    /** Pushed even to someone who has muted the category: a safety alert must not be silenced by a setting. */
+    public static final String SOS_RAISED = "SOS_RAISED";
 }

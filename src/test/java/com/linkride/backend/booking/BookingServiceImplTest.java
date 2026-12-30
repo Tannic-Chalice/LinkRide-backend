@@ -660,4 +660,52 @@ class BookingServiceImplTest {
                 .isInstanceOf(ResponseStatusException.class);
         verify(rideRepository, never()).reserveSeats(any(), anyInt());
     }
+
+    @Test
+    void requestBooking_sameGenderRide_byAnotherOrUnknownGender_is404() {
+        ride.setSameGenderOnly(true);
+        driver.setGender("FEMALE");
+
+        passenger.setGender("MALE");
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+        passenger.setGender(null);
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void requestBooking_sameGenderRide_bySameGender_isAllowed() {
+        ride.setSameGenderOnly(true);
+        driver.setGender("FEMALE");
+        passenger.setGender("female");
+
+        bookingService.requestBooking(passengerId, rideId, validRequest());
+
+        verify(bookingRepository).saveAndFlush(any());
+    }
+
+    @Test
+    void acceptBooking_sameGenderRide_passengerOfAnotherGender_is409AndReservesNothing() {
+        Booking booking = pendingBooking();
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        ride.setSameGenderOnly(true);
+        driver.setGender("FEMALE");
+        passenger.setGender("MALE");
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
+
+    @Test
+    void acceptBooking_whenSomeoneTheyNeverSeeAgainIsAboard_is409() {
+        Booking booking = pendingBooking();
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        when(reportRepository.ridesWithSomeoneHiddenFrom(passengerId)).thenReturn(Set.of(rideId));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
 }
