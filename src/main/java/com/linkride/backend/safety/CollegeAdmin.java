@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.util.UUID;
 
@@ -22,6 +23,7 @@ public class CollegeAdmin {
     private UUID collegeId;
 
     /** Owners add and remove admins. True unless said otherwise: a college's first admin is its owner. */
+    @ColumnDefault("true")
     @Column(name = "is_owner", nullable = false)
     private boolean owner = true;
 }

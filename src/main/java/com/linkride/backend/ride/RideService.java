@@ -82,6 +82,10 @@ public class RideService {
             throw new IllegalArgumentException("Rides must start or end at campus");
         }
 
+        if (!driver.getCollege().licenceCovers(request.getDepartureTime())) {
+            throw new IllegalArgumentException("This ride leaves after your college's LinkRide licence ends");
+        }
+
         boolean sameGenderOnly = Boolean.TRUE.equals(request.getSameGenderOnly());
         if (sameGenderOnly && driver.getGender() == null) {
             throw new IllegalArgumentException("Add your gender before offering a same-gender ride");

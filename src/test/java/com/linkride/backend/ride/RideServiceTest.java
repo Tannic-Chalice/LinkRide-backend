@@ -1,5 +1,6 @@
 package com.linkride.backend.ride;
 
+import java.time.LocalDate;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
@@ -137,6 +138,20 @@ class RideServiceTest {
         assertThatThrownBy(() -> rideService.createRide(driverId, request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Rides must start or end at campus");
+        verify(routeProvider, never()).computeRoute(any(), any(), any());
+    }
+
+    @Test
+    void createRide_leavingAfterTheLicenceEnds_isRefused() {
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        driver.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).plusDays(1));
+        RideCreateRequest request = validRequest();
+        request.setDepartureTime(OffsetDateTime.now().plusDays(3));
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("licence");
         verify(routeProvider, never()).computeRoute(any(), any(), any());
     }
 

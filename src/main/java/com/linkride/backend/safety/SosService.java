@@ -46,6 +46,7 @@ public class SosService {
     private final CollegeRepository collegeRepository;
     private final CollegeAdminRepository adminRepository;
     private final AdminAccess adminAccess;
+    private final AdminLog adminLog;
     private final LiveRideStateStore liveRideStateStore;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -118,7 +119,10 @@ public class SosService {
 
     @Transactional
     public void setSafetyContact(UUID adminId, String email) {
-        ownCollege(adminId).setSafetyContactEmail(email.trim());
+        College college = ownCollege(adminId);
+        college.setSafetyContactEmail(email.trim());
+        adminLog.record(college.getCollegeId(), adminId, AdminActionType.SAFETY_CONTACT_CHANGED,
+                null, null, email.trim());
     }
 
     private College ownCollege(UUID adminId) {

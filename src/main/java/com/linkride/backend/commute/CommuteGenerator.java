@@ -104,6 +104,7 @@ public class CommuteGenerator {
                 .toList());
         request.setDepartureTime(departure);
         request.setOfferedSeats(first.getOfferedSeats());
+        request.setSameGenderOnly(first.isSameGenderOnly());
         request.setPreferences(preferences);
         return request;
     }

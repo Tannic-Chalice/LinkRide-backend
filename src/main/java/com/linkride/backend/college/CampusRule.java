@@ -26,8 +26,15 @@ public class CampusRule {
         return Optional.of(startsThere ? Direction.FROM_CAMPUS : Direction.TO_CAMPUS);
     }
 
+    /** Within the college's distance of its campus point or of any of its gates. */
     private boolean onCampus(College college, GeoPointDto point) {
-        return GeoMath.haversineMeters(college.getCampusLat(), college.getCampusLng(),
-                point.getLatitude(), point.getLongitude()) <= radiusMeters;
+        double radius = college.getCampusRadiusMeters() != null ? college.getCampusRadiusMeters() : radiusMeters;
+        return near(college.getCampusLat(), college.getCampusLng(), point, radius)
+                || college.getGates().stream()
+                .anyMatch(gate -> near(gate.getLat(), gate.getLng(), point, radius));
+    }
+
+    private static boolean near(double lat, double lng, GeoPointDto point, double radius) {
+        return GeoMath.haversineMeters(lat, lng, point.getLatitude(), point.getLongitude()) <= radius;
     }
 }

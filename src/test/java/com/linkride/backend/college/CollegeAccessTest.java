@@ -1,5 +1,6 @@
 package com.linkride.backend.college;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import com.linkride.backend.entity.User;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,15 @@ class CollegeAccessTest {
     }
 
     @Test
+    void collegeIdOf_studentRemovedByTheCollege_is403() {
+        User user = student();
+        user.setRemovedAt(java.time.OffsetDateTime.now());
+
+        assertThatThrownBy(() -> CollegeAccess.collegeIdOf(user))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
     void collegeIdOf_blockedStudent_is403() {
         User user = student();
         user.setBlocked(true);
@@ -68,5 +78,35 @@ class CollegeAccessTest {
         user.setBlocked(true);
 
         assertThat(CollegeAccess.requireCollege(user)).isNotNull();
+    }
+
+    @Test
+    void collegeIdOf_licenceEnded_is403ButHistoryStaysReachable() {
+        User user = student();
+        user.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).minusDays(1));
+
+        assertThatThrownBy(() -> CollegeAccess.collegeIdOf(user))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getReason()).contains("licence"));
+        assertThat(CollegeAccess.requireCollege(user)).isNotNull();
+    }
+
+    @Test
+    void collegeIdOf_lastDayOfTheLicence_passes() {
+        User user = student();
+        user.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE));
+
+        assertThat(CollegeAccess.collegeIdOf(user)).isNotNull();
+    }
+
+    @Test
+    void collegeIdOf_staffWhereStaffAreNotAllowed_is403() {
+        User user = student();
+        user.setStaff(true);
+        assertThat(CollegeAccess.collegeIdOf(user)).isNotNull();
+
+        user.getCollege().setStaffAllowed(false);
+
+        assertThatThrownBy(() -> CollegeAccess.collegeIdOf(user)).isInstanceOf(ResponseStatusException.class);
     }
 }

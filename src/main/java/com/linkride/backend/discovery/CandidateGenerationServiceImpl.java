@@ -12,6 +12,7 @@ import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.safety.Visibility;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -48,7 +49,9 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
     private final ReportRepository reportRepository;
     private final MatchingProperties matchingProperties;
 
+    /** Transactional because the passenger's college is loaded lazily to check access. */
     @Override
+    @Transactional(readOnly = true)
     public List<Ride> generateCandidates(PassengerSearchContext context) {
         TripSearchRequest request = context.getRequest();
         OffsetDateTime desiredDeparture = request.getDesiredDepartureTime();

@@ -111,6 +111,17 @@ class CommuteGeneratorTest {
     }
 
     @Test
+    void repeatsOfASameGenderRideStaySameGender() {
+        first.setSameGenderOnly(true);
+
+        generator.generate(NOW);
+
+        ArgumentCaptor<RideCreateRequest> request = ArgumentCaptor.forClass(RideCreateRequest.class);
+        verify(rideService).createRide(any(), request.capture());
+        assertThat(request.getValue().getSameGenderOnly()).isTrue();
+    }
+
+    @Test
     void aDateAlreadyDealtWithIsLeftAlone() {
         when(commutes.claim(first.getRideId(), TOMORROW)).thenReturn(0);
 

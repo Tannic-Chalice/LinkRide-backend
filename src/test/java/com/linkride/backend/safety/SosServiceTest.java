@@ -50,6 +50,7 @@ class SosServiceTest {
     @Mock private CollegeRepository collegeRepository;
     @Mock private CollegeAdminRepository adminRepository;
     @Mock private AdminAccess adminAccess;
+    @Mock private AdminLog adminLog;
     @Mock private LiveRideStateStore liveRideStateStore;
     @Mock private ApplicationEventPublisher eventPublisher;
     @InjectMocks private SosService service;
@@ -129,6 +130,17 @@ class SosServiceTest {
                 .containsExactlyInAnyOrder(admin.getId(), warden.getId());
         assertThat(sent.getValue().type()).isEqualTo("SOS_RAISED");
         assertThat(sent.getValue().body()).contains("Ravi", "Dana", "KA01AB1234", "Campus", "12.9,77.5", "13.0,77.6");
+    }
+
+    @Test
+    void changingTheSafetyContact_isLogged() {
+        lenient().when(adminAccess.collegeOf(admin.getId())).thenReturn(college.getCollegeId());
+        lenient().when(collegeRepository.findById(college.getCollegeId())).thenReturn(Optional.of(college));
+
+        service.setSafetyContact(admin.getId(), "matron@college.edu");
+
+        verify(adminLog).record(college.getCollegeId(), admin.getId(), AdminActionType.SAFETY_CONTACT_CHANGED,
+                null, null, "matron@college.edu");
     }
 
     @Test

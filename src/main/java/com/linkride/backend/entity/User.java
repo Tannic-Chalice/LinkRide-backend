@@ -33,6 +33,10 @@ public class User {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "college_id")
     private College college;
+    /** Signed up through one of the college's staff email domains. */
+    @JsonIgnore
+    @Column(name = "staff", nullable = false)
+    private boolean staff;
     /** Set and lifted by the college admin; see {@link #isRestrictedAt}. */
     @JsonIgnore
     @Column(name = "suspended_until")
