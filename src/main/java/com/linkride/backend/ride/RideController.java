@@ -1,5 +1,7 @@
 package com.linkride.backend.ride;
 
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -36,6 +38,11 @@ public class RideController {
         UUID driverId = UUID.fromString(authentication.getName());
         RideResponse response = rideService.createRide(driverId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/mine")
+    public List<RideResponse> mine(Authentication authentication) {
+        return rideService.upcomingRides(UUID.fromString(authentication.getName()));
     }
 
     @PostMapping("/{rideId}/cancel")

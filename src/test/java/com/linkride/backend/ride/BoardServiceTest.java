@@ -155,6 +155,20 @@ class BoardServiceTest {
     }
 
     @Test
+    void leavesOutRemovedAndDeletedDrivers() {
+        User removed = newStudent(college);
+        removed.setRemovedAt(OffsetDateTime.now());
+        userRepository.save(removed);
+        User deleted = newStudent(college);
+        deleted.setDeletedAt(OffsetDateTime.now());
+        userRepository.save(deleted);
+        ride(removed, Direction.TO_CAMPUS, 2);
+        ride(deleted, Direction.TO_CAMPUS, 2);
+
+        assertThat(ids(Direction.TO_CAMPUS)).isEmpty();
+    }
+
+    @Test
     void showsSameGenderRidesOnlyToThatGender() {
         User driver = newStudent(college);
         driver.setGender("FEMALE");

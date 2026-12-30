@@ -18,6 +18,8 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     /** Devtools only: every ride created by any of these drivers, for {@code reset()} to enumerate before deleting. */
     List<Ride> findByDriver_IdIn(Collection<UUID> driverIds);
 
+    List<Ride> findByDriver_College_CollegeIdAndStatus(UUID collegeId, RideStatus status);
+
     /**
      * Devtools only: bulk cleanup for {@code reset()}. {@code ride_waypoints} has {@code ON DELETE
      * CASCADE} back to {@code rides} at the database level (V2 migration), so it needs no separate

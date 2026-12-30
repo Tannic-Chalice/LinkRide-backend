@@ -189,6 +189,7 @@ public class UserService {
             }
             throw e;
         }
+        holds.relink(savedUser);
         return new AuthResponse(savedUser, accessToken, refreshToken, expiresIn);
     }
 

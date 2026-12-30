@@ -27,6 +27,9 @@ class RestrictionHoldsTest {
     @Mock
     private RestrictionHoldRepository repository;
 
+    @Mock
+    private com.linkride.backend.safety.ReportRepository reports;
+
     private final College college = college();
 
     private static College college() {
@@ -36,7 +39,7 @@ class RestrictionHoldsTest {
     }
 
     private RestrictionHolds holds() {
-        return new RestrictionHolds(repository, "test-secret");
+        return new RestrictionHolds(repository, reports, "test-secret");
     }
 
     private User student(String email, String phone) {
@@ -114,6 +117,7 @@ class RestrictionHoldsTest {
         old.setSuspendedUntil(OffsetDateTime.now().plusDays(5));
         RestrictionHold hold = kept(old);
         hold.setSuspendedUntil(OffsetDateTime.now().minusMinutes(1));
+        hold.setPreviousUserId(null); // one kept before holds carried anything else
         when(repository.findByCollegeId(college.getCollegeId())).thenReturn(List.of(hold));
         User again = student("a@college.edu", "9876543210");
 
@@ -121,6 +125,22 @@ class RestrictionHoldsTest {
 
         assertThat(again.getSuspendedUntil()).isNull();
         verify(repository).delete(hold);
+    }
+
+    @Test
+    void aReusedPhoneNumberDoesNotHandOverSomeoneElsesGender() {
+        User old = student("a@college.edu", "9876543210");
+        old.setBlocked(true);
+        old.setGender("FEMALE");
+        RestrictionHold hold = kept(old);
+        when(repository.findByCollegeId(college.getCollegeId())).thenReturn(List.of(hold));
+        User someoneElse = student("b@college.edu", "9876543210");
+        someoneElse.setGender("MALE");
+
+        holds().apply(someoneElse);
+
+        assertThat(someoneElse.getGender()).isEqualTo("MALE");
+        assertThat(someoneElse.isBlocked()).isTrue(); // a block still follows the phone
     }
 
     @Test
@@ -140,7 +160,7 @@ class RestrictionHoldsTest {
         User user = student("a@college.edu", "9876543210");
         user.setBlocked(true);
 
-        assertThatThrownBy(() -> new RestrictionHolds(repository, "").keep(user))
+        assertThatThrownBy(() -> new RestrictionHolds(repository, reports, "").keep(user))
                 .isInstanceOf(ResponseStatusException.class);
         verify(repository, never()).save(any());
     }

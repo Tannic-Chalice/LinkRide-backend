@@ -1,5 +1,6 @@
 package com.linkride.backend.safety;
 
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -29,4 +30,12 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
     Set<UUID> ridesWithSomeoneHiddenFrom(@Param("userId") UUID userId);
 
     List<Report> findByCollegeIdOrderByCreatedAtDesc(UUID collegeId);
+
+    @Modifying
+    @Query("UPDATE Report r SET r.reporterId = :to WHERE r.reporterId = :from")
+    void moveReporter(@Param("from") UUID from, @Param("to") UUID to);
+
+    @Modifying
+    @Query("UPDATE Report r SET r.reportedId = :to WHERE r.reportedId = :from")
+    void moveReported(@Param("from") UUID from, @Param("to") UUID to);
 }

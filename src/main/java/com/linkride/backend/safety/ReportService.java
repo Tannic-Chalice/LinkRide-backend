@@ -164,7 +164,10 @@ public class ReportService {
                         .anyMatch(b -> b.getPassenger().getId().equals(reportedId) && rode(b)))
                 .map(Booking::getBookingId)
                 .toList()
-                .forEach(id -> bookingService.cancelBooking(reporterId, id));
+                .forEach(id -> {
+                    bookingService.cancelBooking(reporterId, id);
+                    bookingRepository.markSystemCancelled(id);
+                });
     }
 
     /** Has, or had, a seat on the ride. */

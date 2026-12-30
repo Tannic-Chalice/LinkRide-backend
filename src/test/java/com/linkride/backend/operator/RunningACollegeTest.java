@@ -76,6 +76,9 @@ class RunningACollegeTest {
     @MockitoBean
     private RestrictionService restrictions;
 
+    @MockitoBean
+    private com.linkride.backend.ride.RideService rideService;
+
     private static CollegeRequest request(String name, String domain, String... staffDomains) {
         return new CollegeRequest(name, domain, 13.0, 77.6, Set.of(staffDomains));
     }
@@ -172,6 +175,7 @@ class RunningACollegeTest {
         assertThat(before.radiusMeters()).isNull();
         assertThat(before.defaultRadiusMeters()).isEqualTo(800);
         assertThat(before.defaultFareCostPerKm()).isEqualByComparingTo("8");
+        college.getStaffEmailDomains().add("staff.set.edu"); // only the operator can give a college a domain
 
         settings.update(admin, new CollegeSettingsRequest(
                 List.of(new CollegeSettingsRequest.Gate("North", 13.01, 77.6),

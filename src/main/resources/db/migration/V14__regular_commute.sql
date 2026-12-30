@@ -34,3 +34,7 @@ CREATE TABLE ride_follow_ups (
 ALTER TABLE schedule_occurrences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE schedule_pauses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ride_follow_ups ENABLE ROW LEVEL SECURITY;
+
+-- Schedules saved before this never did anything. Without this, cancelled and long-forgotten ones would
+-- start posting rides; drivers set up a schedule again if they want one.
+UPDATE rides SET repeat_schedule = NULL WHERE repeat_schedule IS NOT NULL;

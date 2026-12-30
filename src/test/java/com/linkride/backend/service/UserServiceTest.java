@@ -232,6 +232,7 @@ class UserServiceTest {
         assertThat(saved.getTermsAcceptedAt()).isNotNull();
         verify(staleSignups).clear("test@college.edu", "1234567890");
         verify(holds).apply(saved);
+        verify(holds).relink(any());
     }
 
     @Test

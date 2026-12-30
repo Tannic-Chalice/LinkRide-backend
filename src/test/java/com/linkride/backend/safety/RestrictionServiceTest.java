@@ -58,6 +58,7 @@ class RestrictionServiceTest {
     private com.linkride.backend.notification.DeviceTokenRepository deviceTokenRepository;
     @Mock
     private AdminLog adminLog;
+    @Mock private com.linkride.backend.commute.CommuteRepository commutes;
     @InjectMocks
     private RestrictionService service;
 
@@ -241,5 +242,14 @@ class RestrictionServiceTest {
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(student.isBlocked()).isFalse();
         verifyNoInteractions(rideService, bookingService);
+    }
+
+    @Test
+    void withdraw_waitsForARepeatRideBeingPosted() {
+        UUID student = UUID.randomUUID();
+
+        service.withdraw(student, null);
+
+        org.mockito.Mockito.verify(commutes).lockDriver(student);
     }
 }

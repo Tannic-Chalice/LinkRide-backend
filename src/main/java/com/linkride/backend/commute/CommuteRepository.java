@@ -85,14 +85,17 @@ public interface CommuteRepository extends Repository<Ride, UUID> {
 
     /**
      * A late cancellation is the rider pulling out of an accepted seat less than {@code hours} before
-     * departure, without the system having forced it.
+     * departure, without the system having forced it. Giving up after departure (the driver never came) and
+     * pulling out of a seat only granted inside the window are not counted.
      */
     @Query(value = """
             SELECT count(*) FILTER (WHERE b.status = 'CANCELLED'
                        AND b.cancelled_by = 'PASSENGER'
                        AND b.decided_at IS NOT NULL
                        AND NOT b.system_cancelled
-                       AND b.cancelled_at > r.departure_time - make_interval(hours => :hours)) AS "lateCancellations",
+                       AND b.cancelled_at > r.departure_time - make_interval(hours => :hours)
+                       AND b.cancelled_at < r.departure_time
+                       AND b.decided_at <= r.departure_time - make_interval(hours => :hours)) AS "lateCancellations",
                    count(*) FILTER (WHERE b.status = 'NO_SHOW') AS "noShows"
             FROM bookings b JOIN rides r ON r.ride_id = b.ride_id
             WHERE b.passenger_id = :passengerId

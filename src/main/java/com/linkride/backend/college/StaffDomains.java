@@ -1,5 +1,6 @@
 package com.linkride.backend.college;
 
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -22,7 +23,12 @@ public final class StaffDomains {
             boolean elsewhere = colleges.findByStaffEmailDomain(domain)
                     .filter(other -> !other.getCollegeId().equals(collegeId))
                     .isPresent();
-            if (primary || elsewhere) {
+            boolean related = colleges.findAll().stream()
+                    .filter(other -> !other.getCollegeId().equals(collegeId))
+                    .flatMap(other -> Stream.concat(Stream.of(other.getEmailDomain()),
+                            other.getStaffEmailDomains().stream()))
+                    .anyMatch(theirs -> domain.endsWith("." + theirs) || theirs.endsWith("." + domain));
+            if (primary || elsewhere || related) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "That email domain is already in use: " + domain);
             }
         }

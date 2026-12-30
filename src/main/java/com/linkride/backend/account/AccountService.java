@@ -1,5 +1,6 @@
 package com.linkride.backend.account;
 
+import com.linkride.backend.safety.Aboard;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
 import com.linkride.backend.entity.User;
@@ -60,7 +61,7 @@ public class AccountService {
         if (!supabase.passwordIsCorrect(user.getCollegeEmail(), password)) {
             throw new IllegalArgumentException("That password is not right");
         }
-        if (onARideNow(userId)) {
+        if (Aboard.onARideNow(userId, rideRepository, bookingRepository)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Finish your current ride before deleting your account");
         }
@@ -69,6 +70,7 @@ public class AccountService {
                     "Make someone else an owner of your college before deleting your account");
         }
         holds.keep(user);
+        sosEvents.scrubAlerts(userId);
         restrictions.withdraw(userId, null);
 
         for (Vehicle vehicle : vehicleRepository.findByOwnerId(userId)) {
@@ -96,6 +98,19 @@ public class AccountService {
         supabase.deleteUser(userId);
     }
 
+    /**
+     * For a student their college removed: they can no longer sign in, but may still have their details
+     * erased. Every refusal reads the same, so this says nothing about who has an account.
+     */
+    @Transactional
+    public void eraseRemoved(String email, String password) {
+        User user = userRepository.findByCollegeEmailIgnoreCase(email.trim())
+                .filter(found -> found.getRemovedAt() != null && found.getDeletedAt() == null)
+                .filter(found -> supabase.passwordIsCorrect(found.getCollegeEmail(), password))
+                .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
+        delete(user.getId(), password);
+    }
+
     @Transactional
     public void logoutEverywhere(UUID userId, String accessToken) {
         User user = find(userId);
@@ -116,14 +131,6 @@ public class AccountService {
                 .isPresent();
     }
 
-    private boolean onARideNow(UUID userId) {
-        return rideRepository.findByDriver_IdIn(List.of(userId)).stream()
-                .anyMatch(ride -> ride.getStatus() == RideStatus.IN_PROGRESS)
-                || bookingRepository.findByPassenger_Id(userId).stream()
-                .anyMatch(booking -> booking.getRide().getStatus() == RideStatus.IN_PROGRESS
-                        && (booking.getStatus() == BookingStatus.ACCEPTED
-                        || booking.getStatus() == BookingStatus.CHECKED_IN));
-    }
 
     private static String randomSuffix(int length) {
         return UUID.randomUUID().toString().replace("-", "").substring(0, length);

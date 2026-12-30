@@ -1,5 +1,8 @@
 package com.linkride.backend.account;
 
+import org.springframework.transaction.annotation.Transactional;
+import java.util.UUID;
+import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.entity.User;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -15,27 +18,37 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
-/** Makes a block or suspension survive deleting the account and signing up again. */
+/**
+ * What survives deleting the account and signing up again: a block, suspension or removal, the reports
+ * about the person and by them, and the gender they declared.
+ */
 @Component
 public class RestrictionHolds {
 
     private final RestrictionHoldRepository repository;
+    private final ReportRepository reports;
     private final String secret;
 
-    public RestrictionHolds(RestrictionHoldRepository repository,
+    public RestrictionHolds(RestrictionHoldRepository repository, ReportRepository reports,
                             @Value("${linkride.privacy.hash-secret:}") String secret) {
         this.repository = repository;
+        this.reports = reports;
         this.secret = secret;
     }
 
-    /** Call before the email and phone are erased. Does nothing for an account in good standing. */
+    /** Call before the email, phone and gender are erased. */
     public void keep(User user) {
-        if (!user.isRestrictedAt(OffsetDateTime.now())) {
+        boolean mustKeep = user.isRestrictedAt(OffsetDateTime.now()) || user.getRemovedAt() != null
+                || !reports.hiddenFrom(user.getId()).isEmpty();
+        if (!mustKeep && user.getGender() == null) {
             return;
         }
-        if (secret.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Account removal is not set up on this server");
+        if (secret.isBlank() || user.getCollege() == null) {
+            if (mustKeep) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Account removal is not set up on this server");
+            }
+            return;
         }
         release(user);
         RestrictionHold hold = new RestrictionHold();
@@ -44,6 +57,9 @@ public class RestrictionHolds {
         hold.setPhoneHash(phoneHash(user));
         hold.setBlocked(user.isBlocked());
         hold.setSuspendedUntil(user.getSuspendedUntil());
+        hold.setPreviousUserId(user.getId());
+        hold.setGender(user.getGender());
+        hold.setRemoved(user.getRemovedAt() != null);
         repository.save(hold);
     }
 
@@ -54,6 +70,25 @@ public class RestrictionHolds {
             OffsetDateTime until = hold.getSuspendedUntil();
             if (until != null && (user.getSuspendedUntil() == null || until.isAfter(user.getSuspendedUntil()))) {
                 user.setSuspendedUntil(until);
+            }
+            if (hold.isRemoved() && user.getRemovedAt() == null) {
+                user.setRemovedAt(OffsetDateTime.now());
+            }
+            // Only for the same college email: phone numbers get passed on to other people.
+            if (hold.getGender() != null && hold.getEmailHash().equals(emailHash(user))) {
+                user.setGender(hold.getGender());
+            }
+        }
+    }
+
+    /** Moves what was tied to the old account onto the new one, once that one is saved. */
+    @Transactional
+    public void relink(User user) {
+        for (RestrictionHold hold : matching(user)) {
+            UUID previous = hold.getPreviousUserId();
+            if (previous != null) {
+                reports.moveReporter(previous, user.getId());
+                reports.moveReported(previous, user.getId());
             }
         }
     }
@@ -73,7 +108,8 @@ public class RestrictionHolds {
         String phone = phoneHash(user);
         return repository.findByCollegeId(user.getCollege().getCollegeId()).stream()
                 .filter(hold -> {
-                    boolean ended = !hold.isBlocked()
+                    boolean ended = !hold.isBlocked() && !hold.isRemoved()
+                            && hold.getGender() == null && hold.getPreviousUserId() == null
                             && (hold.getSuspendedUntil() == null || !now.isBefore(hold.getSuspendedUntil()));
                     if (ended) {
                         repository.delete(hold);

@@ -113,6 +113,16 @@ public class Ride {
     @Column(name = "route_generation_state", nullable = false)
     private RouteGenerationState routeGenerationState = RouteGenerationState.PENDING;
 
+    /** When the driver completed it. */
+    @Column(name = "ended_at")
+    private OffsetDateTime endedAt;
+
+    /** SOS and trip links stay open this long after a ride: a driver ending it must not cut a rider off. */
+    public boolean justCompleted() {
+        return status == RideStatus.COMPLETED && endedAt != null
+                && endedAt.isAfter(OffsetDateTime.now().minusMinutes(30));
+    }
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private RideStatus status = RideStatus.SCHEDULED;

@@ -1,5 +1,9 @@
 package com.linkride.backend.operator;
 
+import com.linkride.backend.ride.RideStatus;
+import com.linkride.backend.ride.RideService;
+import com.linkride.backend.ride.RideRepository;
+import com.linkride.backend.ride.Ride;
 import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.college.EmailDomains;
@@ -27,6 +31,8 @@ public class OperatorService {
     private final CollegeRepository colleges;
     private final OperatorRepository repository;
     private final LicenceNotices notices;
+    private final RideRepository rides;
+    private final RideService rideService;
 
     @Transactional(readOnly = true)
     public List<CollegeSummary> list() {
@@ -54,6 +60,12 @@ public class OperatorService {
         college.setLicenceEndsOn(endsOn);
         colleges.saveAndFlush(college);
         notices.send(college);
+        rides.findByDriver_College_CollegeIdAndStatus(collegeId, RideStatus.SCHEDULED).stream()
+                .filter(ride -> !college.licenceCovers(ride.getDepartureTime()))
+                .map(Ride::getRideId)
+                .toList()
+                .forEach(rideId -> rideService.cancelForSystem(rideId,
+                        "your college's LinkRide licence ends before it"));
         return CollegeSummary.from(college);
     }
 

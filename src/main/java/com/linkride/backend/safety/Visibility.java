@@ -20,6 +20,8 @@ public final class Visibility {
         return !hidden.contains(ride.getDriver().getId())
                 && !hiddenRides.contains(ride.getRideId())
                 && !ride.getDriver().isRestrictedAt(ride.getDepartureTime())
+                && ride.getDriver().getRemovedAt() == null
+                && ride.getDriver().getDeletedAt() == null
                 && genderAllows(viewer, ride);
     }
 

@@ -39,4 +39,14 @@ public class RestrictionHold {
 
     @Column(name = "suspended_until")
     private OffsetDateTime suspendedUntil;
+
+    /** The deleted account, so reports about it can follow its owner to a new one. */
+    @Column(name = "previous_user_id")
+    private UUID previousUserId;
+
+    @Column(name = "gender", length = 20)
+    private String gender;
+
+    @Column(name = "removed", nullable = false)
+    private boolean removed;
 }

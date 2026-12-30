@@ -24,12 +24,22 @@ public class AccountController {
     record DeleteAccountRequest(@NotBlank String password) {
     }
 
+    record EraseRequest(@NotBlank String email, @NotBlank String password) {
+    }
+
     private final AccountService accountService;
 
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@Valid @RequestBody DeleteAccountRequest request, Authentication authentication) {
         accountService.delete(UUID.fromString(authentication.getName()), request.password());
+    }
+
+    /** Open without a token: a removed student has none that works. */
+    @PostMapping("/erase")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void eraseRemoved(@Valid @RequestBody EraseRequest request) {
+        accountService.eraseRemoved(request.email(), request.password());
     }
 
     @PostMapping("/logout-all")

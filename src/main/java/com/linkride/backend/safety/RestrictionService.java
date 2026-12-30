@@ -1,5 +1,6 @@
 package com.linkride.backend.safety;
 
+import com.linkride.backend.commute.CommuteRepository;
 import com.linkride.backend.account.RestrictionHolds;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
@@ -42,6 +43,7 @@ public class RestrictionService {
     private final StudentRepository studentRepository;
     private final DeviceTokenRepository deviceTokenRepository;
     private final AdminLog adminLog;
+    private final CommuteRepository commutes;
 
     @Transactional
     public void suspend(UUID adminId, UUID studentId, OffsetDateTime until) {
@@ -49,6 +51,7 @@ public class RestrictionService {
             throw new IllegalArgumentException("The suspension must end in the future");
         }
         User student = ownStudent(adminId, studentId);
+        refuseAdmin(studentId);
         student.setSuspendedUntil(until);
         userRepository.saveAndFlush(student);
         withdraw(studentId, until);
@@ -58,6 +61,7 @@ public class RestrictionService {
     @Transactional
     public void block(UUID adminId, UUID studentId) {
         User student = ownStudent(adminId, studentId);
+        refuseAdmin(studentId);
         student.setBlocked(true);
         userRepository.saveAndFlush(student);
         withdraw(studentId, null);
@@ -67,6 +71,9 @@ public class RestrictionService {
     @Transactional
     public void reinstate(UUID adminId, UUID studentId) {
         User student = ownStudent(adminId, studentId);
+        if (adminId.equals(studentId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ask another admin to reinstate you");
+        }
         student.setBlocked(false);
         student.setSuspendedUntil(null);
         student.setRemovedAt(null);
@@ -114,6 +121,14 @@ public class RestrictionService {
         return new RemovalResult(removed, notFound, skipped);
     }
 
+    /** Admins answer to the owners, not to each other: taking their admin access away comes first. */
+    private void refuseAdmin(UUID studentId) {
+        if (adminRepository.existsById(studentId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This account is an admin; remove its admin access first");
+        }
+    }
+
     private String whyNotRemovable(UUID studentId) {
         if (adminRepository.existsById(studentId)) {
             return "This account is an admin; remove its admin access first";
@@ -126,12 +141,7 @@ public class RestrictionService {
     }
 
     private boolean onARideNow(UUID studentId) {
-        return rideRepository.findByDriver_IdIn(List.of(studentId)).stream()
-                .anyMatch(ride -> ride.getStatus() == RideStatus.IN_PROGRESS)
-                || bookingRepository.findByPassenger_Id(studentId).stream()
-                .anyMatch(booking -> booking.getRide().getStatus() == RideStatus.IN_PROGRESS
-                        && (booking.getStatus() == BookingStatus.ACCEPTED
-                        || booking.getStatus() == BookingStatus.CHECKED_IN));
+        return Aboard.onARideNow(studentId, rideRepository, bookingRepository);
     }
 
     /** Does nothing for someone already removed. */
@@ -164,8 +174,12 @@ public class RestrictionService {
      * when null). The usual cancellation notices tell the other people.
      */
     public void withdraw(UUID studentId, OffsetDateTime before) {
+        // Waits for a repeat ride being posted right now, so it is cancelled too.
+        commutes.lockDriver(studentId);
         List<UUID> rideIds = rideRepository.findByDriver_IdIn(List.of(studentId)).stream()
                 .filter(ride -> isUpcoming(ride, before))
+                // Cancelling would not get anyone out of the car, only take their SOS away.
+                .filter(ride -> !Aboard.hasBoardedRiders(ride, bookingRepository))
                 .map(Ride::getRideId)
                 .toList();
         rideIds.forEach(rideId -> rideService.cancelRide(studentId, rideId));

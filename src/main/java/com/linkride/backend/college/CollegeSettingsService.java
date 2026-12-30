@@ -1,5 +1,7 @@
 package com.linkride.backend.college;
 
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import com.linkride.backend.safety.AdminActionType;
 import com.linkride.backend.safety.AdminLog;
 import com.linkride.backend.safety.AdminAccess;
@@ -44,6 +46,11 @@ public class CollegeSettingsService {
     public CollegeSettingsResponse update(UUID adminId, CollegeSettingsRequest request) {
         College college = ownCollege(adminId);
         Set<String> domains = StaffDomains.claim(colleges, request.staffEmailDomains(), college.getCollegeId());
+        // Nothing proves a college owns a domain, so only the operator can give it one.
+        if (!college.getStaffEmailDomains().containsAll(domains)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Ask the LinkRide operator to add a staff email domain");
+        }
         boolean shutsStaffOut = college.isStaffAllowed() && !request.staffAllowed();
 
         college.getStaffEmailDomains().retainAll(domains);

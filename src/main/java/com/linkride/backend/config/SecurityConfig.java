@@ -64,6 +64,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/test").permitAll()        // Liveness check: open (Phase 5 §10 gap fix)
                 // A trip link is read by someone without an account; the unguessable token is the permission.
                 .requestMatchers(HttpMethod.GET, "/api/v1/trip-links/*").permitAll()
+                // A removed student has no working token; their password is the permission.
+                .requestMatchers(HttpMethod.POST, "/api/v1/account/erase").permitAll()
                 .requestMatchers("/error").permitAll()              // Allow Spring Boot error handling (prevents 403 on 400 errors)
                 // Health/info only -- deployment platforms probe these without a JWT (Phase 5 §8).
                 // The broader actuator surface (dev-only, see application-dev.properties) is

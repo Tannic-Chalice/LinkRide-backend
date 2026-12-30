@@ -1,5 +1,6 @@
 package com.linkride.backend.safety;
 
+import com.linkride.backend.booking.BookingStatus;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
@@ -48,14 +49,14 @@ public class TripLinkService {
     }
 
     /**
-     * What a link shows. A link that is unknown, whose ride is over, or whose maker has left the ride all
-     * answer the same way.
+     * What a link shows. A link that is unknown, whose ride is well over or cancelled, or whose maker has
+     * left the ride all answer the same way.
      */
     @Transactional(readOnly = true)
     public SharedTrip view(String token) {
         TripLink link = tripLinks.findById(token).orElseThrow(TripLinkService::deadLink);
         Ride ride = rideRepository.findById(link.getRideId())
-                .filter(found -> !isOver(found) && isOnRide(link.getCreatedBy(), found))
+                .filter(found -> (!isOver(found) || found.justCompleted()) && isOnRide(link.getCreatedBy(), found))
                 .orElseThrow(TripLinkService::deadLink);
         SharedTrip.Location location = liveRideStateStore.get(ride.getRideId())
                 .map(state -> new SharedTrip.Location(
@@ -67,7 +68,9 @@ public class TripLinkService {
 
     private boolean isOnRide(UUID userId, Ride ride) {
         return ride.getDriver().getId().equals(userId)
-                || bookingRepository.findBoardingCandidatesForRide(ride.getRideId()).stream()
+                || (ride.getStatus() == RideStatus.COMPLETED
+                ? bookingRepository.findByRide_RideIdAndStatus(ride.getRideId(), BookingStatus.COMPLETED)
+                : bookingRepository.findBoardingCandidatesForRide(ride.getRideId())).stream()
                 .anyMatch(booking -> booking.getPassenger().getId().equals(userId));
     }
 
