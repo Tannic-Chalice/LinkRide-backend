@@ -110,11 +110,18 @@ public class ReportService {
     private void cancelUpcoming(UUID reporterId, UUID passengerId, UUID driverId) {
         bookingRepository.findByPassenger_Id(passengerId).stream()
                 .filter(b -> b.getRide().getDriver().getId().equals(driverId))
-                .filter(b -> b.getRide().getStatus() == RideStatus.SCHEDULED)
-                .filter(b -> b.getStatus() == BookingStatus.PENDING || b.getStatus() == BookingStatus.ACCEPTED)
+                .filter(ReportService::notYetRidden)
                 .map(Booking::getBookingId)
                 .toList()
                 .forEach(id -> bookingService.cancelBooking(reporterId, id));
+    }
+
+    /** Includes a rider still waiting to be picked up on a ride that has started. */
+    private static boolean notYetRidden(Booking booking) {
+        RideStatus ride = booking.getRide().getStatus();
+        BookingStatus status = booking.getStatus();
+        return ride == RideStatus.SCHEDULED && (status == BookingStatus.PENDING || status == BookingStatus.ACCEPTED)
+                || ride == RideStatus.IN_PROGRESS && status == BookingStatus.ACCEPTED;
     }
 
     private static ResponseStatusException noSuchBooking() {

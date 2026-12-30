@@ -51,14 +51,19 @@ public class VehicleService {
 
         // 2. Enforce unique number plate constraint before hitting the DB
         String normalizedPlate = request.getNumberPlate().trim().toUpperCase();
-        if (vehicleRepository.existsByNumberPlate(normalizedPlate)) {
+        Vehicle existing = vehicleRepository.findByNumberPlate(normalizedPlate).orElse(null);
+        // The owner of a rejected car may send it again; it goes back to waiting for approval.
+        boolean resubmission = existing != null && existing.getRejectionReason() != null
+                && existing.getOwner().getId().equals(ownerId);
+        if (existing != null && !resubmission) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "A vehicle with number plate '" + normalizedPlate + "' is already registered.");
         }
 
         // 3. Build and persist the Vehicle entity
-        Vehicle vehicle = new Vehicle();
+        Vehicle vehicle = resubmission ? existing : new Vehicle();
+        vehicle.setRejectionReason(null);
         vehicle.setOwner(owner);
         vehicle.setNumberPlate(normalizedPlate);
         vehicle.setCarMake(request.getCarMake().trim());

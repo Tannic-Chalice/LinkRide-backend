@@ -108,17 +108,19 @@ class ReportServiceTest {
         Booking past = booking(driver, rider, BookingStatus.COMPLETED, RideStatus.COMPLETED);
         Booking upcoming = booking(driver, rider, BookingStatus.ACCEPTED, RideStatus.SCHEDULED);
         Booking theOtherWayRound = booking(rider, driver, BookingStatus.PENDING, RideStatus.SCHEDULED);
-        Booking running = booking(driver, rider, BookingStatus.ACCEPTED, RideStatus.IN_PROGRESS);
+        Booking waiting = booking(driver, rider, BookingStatus.ACCEPTED, RideStatus.IN_PROGRESS);
+        Booking onBoard = booking(driver, rider, BookingStatus.CHECKED_IN, RideStatus.IN_PROGRESS);
         Booking withSomeoneElse = booking(student(), rider, BookingStatus.ACCEPTED, RideStatus.SCHEDULED);
         when(bookingRepository.findByPassenger_Id(rider.getId()))
-                .thenReturn(List.of(past, upcoming, running, withSomeoneElse));
+                .thenReturn(List.of(past, upcoming, waiting, onBoard, withSomeoneElse));
         when(bookingRepository.findByPassenger_Id(driver.getId())).thenReturn(List.of(theOtherWayRound));
 
         reportService.file(rider.getId(), past.getBookingId(), "rude");
 
         verify(bookingService).cancelBooking(rider.getId(), upcoming.getBookingId());
         verify(bookingService).cancelBooking(rider.getId(), theOtherWayRound.getBookingId());
-        verify(bookingService, never()).cancelBooking(rider.getId(), running.getBookingId());
+        verify(bookingService).cancelBooking(rider.getId(), waiting.getBookingId());
+        verify(bookingService, never()).cancelBooking(rider.getId(), onBoard.getBookingId());
         verify(bookingService, never()).cancelBooking(rider.getId(), withSomeoneElse.getBookingId());
     }
 

@@ -40,6 +40,8 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
      */
     boolean existsByNumberPlate(String numberPlate);
 
+    Optional<Vehicle> findByNumberPlate(String numberPlate);
+
     /** This college's active vehicles that are neither approved nor rejected yet, oldest first. */
     @Query("""
             SELECT v FROM Vehicle v JOIN FETCH v.owner o
