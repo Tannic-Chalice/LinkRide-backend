@@ -1,5 +1,9 @@
 package com.linkride.backend.discovery;
 
+import com.linkride.backend.college.CollegeAccess;
+import com.linkride.backend.entity.User;
+import com.linkride.backend.exception.ResourceNotFoundException;
+import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
@@ -36,6 +40,7 @@ import java.util.List;
 public class CandidateGenerationServiceImpl implements CandidateGenerationService {
 
     private final RideRepository rideRepository;
+    private final UserRepository userRepository;
     private final MatchingProperties matchingProperties;
 
     @Override
@@ -44,12 +49,16 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
         OffsetDateTime desiredDeparture = request.getDesiredDepartureTime();
         int windowMinutes = matchingProperties.getDepartureWindowMinutes();
 
+        User passenger = userRepository.findById(context.getPassengerId())
+                .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+
         return rideRepository.findCandidatesForSearch(
                 request.getPassengerCount(),
                 RouteGenerationState.READY,
                 RideStatus.SCHEDULED,
                 desiredDeparture.minusMinutes(windowMinutes),
                 desiredDeparture.plusMinutes(windowMinutes),
-                context.getPassengerId());
+                context.getPassengerId(),
+                CollegeAccess.collegeIdOf(passenger));
     }
 }
