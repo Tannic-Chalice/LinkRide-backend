@@ -84,7 +84,7 @@ public class BoardingServiceImpl implements BoardingService {
     /**
      * Shared preconditions for both {@link #issueQr} and {@link #refreshQr}: only the ride's own
      * driver may issue a QR, only for a booking that's actually boardable — {@code ACCEPTED}, on a
-     * ride still {@code SCHEDULED}.
+     * ride still {@code SCHEDULED} or {@code IN_PROGRESS}.
      */
     private Booking loadAuthorizedBoardableBooking(UUID driverId, UUID bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
@@ -101,7 +101,7 @@ public class BoardingServiceImpl implements BoardingService {
                     HttpStatus.CONFLICT, "This booking is not accepted, so it cannot be boarded");
         }
 
-        if (ride.getStatus() != RideStatus.SCHEDULED) {
+        if (!isOpenForBoarding(ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer open for boarding");
         }
 
@@ -150,7 +150,7 @@ public class BoardingServiceImpl implements BoardingService {
         }
 
         Ride ride = booking.getRide();
-        if (ride.getStatus() != RideStatus.SCHEDULED) {
+        if (!isOpenForBoarding(ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer open for boarding");
         }
 
@@ -270,6 +270,11 @@ public class BoardingServiceImpl implements BoardingService {
                 .canStartRide(ride.getStatus() == RideStatus.SCHEDULED)
                 .passengers(passengers)
                 .build();
+    }
+
+    /** Riders can board before the ride starts or be picked up along the route once it has. */
+    private boolean isOpenForBoarding(Ride ride) {
+        return ride.getStatus() == RideStatus.SCHEDULED || ride.getStatus() == RideStatus.IN_PROGRESS;
     }
 
     private BoardingVerification findOrCreateVerification(Booking booking) {

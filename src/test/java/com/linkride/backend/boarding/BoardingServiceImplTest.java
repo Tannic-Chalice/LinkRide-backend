@@ -200,7 +200,7 @@ class BoardingServiceImplTest {
 
     @Test
     void issueQr_rideNotScheduled_throws409() {
-        ride.setStatus(RideStatus.IN_PROGRESS);
+        ride.setStatus(RideStatus.COMPLETED);
 
         assertThatThrownBy(() -> boardingService.issueQr(driverId, bookingId))
                 .isInstanceOf(ResponseStatusException.class)
@@ -371,7 +371,7 @@ class BoardingServiceImplTest {
     void checkInWithToken_rideNotScheduled_throws409() {
         BoardingToken token = consumableToken();
         when(boardingTokenRepository.findByToken("scan-me")).thenReturn(Optional.of(token));
-        ride.setStatus(RideStatus.IN_PROGRESS);
+        ride.setStatus(RideStatus.COMPLETED);
 
         assertThatThrownBy(() -> boardingService.checkInWithToken(passengerId, "scan-me"))
                 .isInstanceOf(ResponseStatusException.class)
@@ -469,6 +469,34 @@ class BoardingServiceImplTest {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    void issueQr_rideInProgress_mintsToken() {
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        assertThat(boardingService.issueQr(driverId, bookingId).getToken()).isNotBlank();
+    }
+
+    @Test
+    void checkInWithToken_rideInProgress_checksIn() {
+        when(boardingTokenRepository.findByToken("scan-me")).thenReturn(Optional.of(consumableToken()));
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        boardingService.checkInWithToken(passengerId, "scan-me");
+
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CHECKED_IN);
+    }
+
+    @Test
+    void verifyOtp_rideInProgress_checksIn() {
+        when(boardingVerificationRepository.findByBooking_BookingId(bookingId))
+                .thenReturn(Optional.of(verificationWithOtp("123456")));
+        ride.setStatus(RideStatus.IN_PROGRESS);
+
+        boardingService.verifyOtp(driverId, bookingId, "123456");
+
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CHECKED_IN);
     }
 
     @Test
