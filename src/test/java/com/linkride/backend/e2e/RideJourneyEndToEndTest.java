@@ -721,6 +721,15 @@ class RideJourneyEndToEndTest {
     }
 
     @Test
+    void rideTables_haveRowLevelSecurity() {
+        for (String table : List.of("public.rides", "public.ride_waypoints")) {
+            assertThat(jdbc.queryForObject(
+                    "SELECT relrowsecurity FROM pg_class WHERE oid = ?::regclass", Boolean.class, table))
+                    .as(table).isTrue();
+        }
+    }
+
+    @Test
     void colleges_haveRowLevelSecurity() {
         assertThat(jdbc.queryForObject(
                 "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.colleges'::regclass", Boolean.class)).isTrue();
