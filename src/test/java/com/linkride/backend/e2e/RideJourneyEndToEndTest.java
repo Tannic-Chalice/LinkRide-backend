@@ -1,0 +1,284 @@
+package com.linkride.backend.e2e;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.linkride.backend.boarding.OtpNotificationService;
+import com.linkride.backend.config.JwtService;
+import com.linkride.backend.entity.User;
+import com.linkride.backend.entity.Vehicle;
+import com.linkride.backend.repository.UserRepository;
+import com.linkride.backend.repository.VehicleRepository;
+import com.linkride.backend.ride.RideRepository;
+import com.linkride.backend.route.geometry.RoutePoint;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.simp.stomp.StompFrameHandler;
+import org.springframework.messaging.simp.stomp.StompHeaders;
+import org.springframework.messaging.simp.stomp.StompSession;
+import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.messaging.WebSocketStompClient;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+import java.lang.reflect.Type;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * One whole ride over real HTTP and WebSocket against a throwaway PostGIS database with the real
+ * Flyway migrations. Only the outside world is replaced: login tokens, routing, push and OTP
+ * delivery. Skips itself when Docker is not available.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Testcontainers(disabledWithoutDocker = true)
+@TestPropertySource(properties = {
+        "linkride.routing.provider=synthetic",
+        "linkride.notifications.push-provider=logging",
+        "linkride.devtools.enabled=false",
+        "SUPABASE_DB_PASSWORD=unused",
+        "SUPABASE_JWT_SECRET=unused",
+        "SUPABASE_URL=http://localhost:1",
+        "SUPABASE_PUBLISHABLE_KEY=unused",
+        "GOOGLE_MAPS_API_KEY=unused",
+        "MONGO_URI=mongodb://localhost:1/unused"
+})
+class RideJourneyEndToEndTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
+            DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"))
+            .withInitScript("e2e-baseline.sql");
+
+    @LocalServerPort
+    private int port;
+    @Autowired
+    private TestRestTemplate rest;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private VehicleRepository vehicleRepository;
+    @Autowired
+    private RideRepository rideRepository;
+    @MockitoBean
+    private JwtService jwtService;
+    @MockitoBean
+    private OtpNotificationService otpNotificationService;
+
+    /** In these tests a user's bearer token is simply their user id. */
+    @BeforeEach
+    void stubTokens() {
+        when(jwtService.validateAndExtractClaims(anyString())).thenAnswer(call -> {
+            Claims claims = Jwts.claims().subject(call.getArgument(0)).build();
+            return claims;
+        });
+        when(jwtService.extractUserId(anyString())).thenAnswer(call -> call.getArgument(0));
+    }
+
+    @Test
+    void wholeRide_withMidRoutePickupAndNoShow() throws Exception {
+        String driver = newUser("Driver", "9100000001");
+        String boardsAtStart = newUser("Early", "9100000002");
+        String boardsMidway = newUser("Midway", "9100000003");
+        String neverShows = newUser("Absent", "9100000004");
+        String outsider = newUser("Outsider", "9100000005");
+        giveVerifiedCar(driver);
+
+        OffsetDateTime departure = OffsetDateTime.now().plusMinutes(10);
+        String rideId = ok(post(driver, "/api/v1/rides", Map.of(
+                "pickup", place("Start", 12.9716, 77.5946),
+                "destination", place("End", 12.9716, 77.6300),
+                "departureTime", departure.toString(),
+                "offeredSeats", 3))).get("rideId").asText();
+
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        RoutePoint start = route.get(0);
+        RoutePoint midway = route.get(4);
+        RoutePoint later = route.get(7);
+        RoutePoint end = route.get(route.size() - 1);
+
+        JsonNode search = ok(post(boardsMidway, "/api/v1/rides/search", Map.of(
+                "origin", place("Midway", midway.lat(), midway.lng()),
+                "destination", place("End", end.lat(), end.lng()),
+                "desiredDepartureTime", departure.toString(),
+                "passengerCount", 1)));
+        assertThat(search.toString()).contains(rideId);
+
+        String earlyBooking = bookAndAccept(driver, boardsAtStart, rideId, start, end);
+        String midwayBooking = bookAndAccept(driver, boardsMidway, rideId, midway, end);
+        String absentBooking = bookAndAccept(driver, neverShows, rideId, later, end);
+
+        JsonNode mine = ok(get(boardsMidway, "/api/v1/bookings/" + midwayBooking));
+        assertThat(mine.get("fareEstimate").asInt()).isPositive();
+        assertThat(mine.get("ride").get("driverPhone").asText()).isEqualTo("9100000001");
+
+        String qr = ok(post(driver, "/api/v1/bookings/" + earlyBooking + "/boarding/qr", null)).get("token").asText();
+        ok(post(boardsAtStart, "/api/v1/boarding/check-in", Map.of("token", qr)));
+        ok(post(driver, "/api/v1/rides/" + rideId + "/start", null));
+        assertThat(status(driver, midwayBooking)).isEqualTo("ACCEPTED");
+        assertThat(status(driver, absentBooking)).isEqualTo("ACCEPTED");
+
+        BlockingQueue<Map<?, ?>> riderMessages = listen(boardsMidway);
+        BlockingQueue<Map<?, ?>> outsiderMessages = listen(outsider);
+        Thread.sleep(500); // let the subscriptions register before the first broadcast
+
+        Instant firstFix = Instant.now().minusSeconds(60);
+        for (int i = 0; i <= 4; i++) {
+            ok(post(driver, "/api/v1/rides/" + rideId + "/location", Map.of(
+                    "latitude", route.get(i).lat(),
+                    "longitude", route.get(i).lng(),
+                    "recordedAt", firstFix.plusSeconds(13L * i).toString())));
+        }
+
+        Map<?, ?> pushed = riderMessages.poll(10, TimeUnit.SECONDS);
+        assertThat(pushed).isNotNull();
+        assertThat(pushed.get("bookingId")).isEqualTo(midwayBooking);
+        assertThat(pushed.get("eta")).isNotNull();
+        assertThat(outsiderMessages.poll(2, TimeUnit.SECONDS)).isNull();
+
+        // Notifications are written asynchronously after the location request commits.
+        Thread.sleep(2000);
+        String inbox = ok(get(boardsMidway, "/api/v1/notifications?size=100")).toString();
+        assertThat(inbox).containsOnlyOnce("RIDE_DRIVER_APPROACHING_PICKUP");
+        assertThat(inbox).containsOnlyOnce("RIDE_DRIVER_ARRIVED_PICKUP");
+
+        ok(post(driver, "/api/v1/bookings/" + midwayBooking + "/boarding/otp", null));
+        ArgumentCaptor<String> otp = ArgumentCaptor.forClass(String.class);
+        verify(otpNotificationService).sendOtp(any(User.class), otp.capture());
+        ok(post(driver, "/api/v1/bookings/" + midwayBooking + "/boarding/otp/verify", Map.of("otp", otp.getValue())));
+        ok(post(driver, "/api/v1/bookings/" + absentBooking + "/boarding/no-show", null));
+
+        assertThat(post(outsider, "/api/v1/rides/" + rideId + "/location", Map.of(
+                "latitude", end.lat(), "longitude", end.lng(), "recordedAt", Instant.now().toString()))
+                .getStatusCode().value()).isEqualTo(403);
+
+        ok(post(driver, "/api/v1/rides/" + rideId + "/complete", null));
+        assertThat(status(driver, earlyBooking)).isEqualTo("COMPLETED");
+        assertThat(status(driver, midwayBooking)).isEqualTo("COMPLETED");
+        assertThat(status(driver, absentBooking)).isEqualTo("NO_SHOW");
+        assertThat(get(driver, "/api/v1/rides/" + rideId + "/tracking").getStatusCode().value()).isEqualTo(404);
+        assertThat(post(driver, "/api/v1/bookings/" + absentBooking + "/boarding/qr", null)
+                .getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test
+    void protectedEndpoint_withoutToken_is401() {
+        assertThat(rest.getForEntity("/api/v1/bookings/mine", String.class).getStatusCode().value()).isEqualTo(401);
+    }
+
+    private String newUser(String name, String phone) {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        user.setFullName(name);
+        user.setCollegeEmail(name.toLowerCase() + "@example.edu");
+        user.setPhoneNumber(phone);
+        userRepository.save(user);
+        return user.getId().toString();
+    }
+
+    private void giveVerifiedCar(String ownerId) {
+        Vehicle car = new Vehicle();
+        car.setOwner(userRepository.findById(UUID.fromString(ownerId)).orElseThrow());
+        car.setNumberPlate("KA01AB1234");
+        car.setCarMake("Maruti");
+        car.setCarModel("Swift");
+        car.setNoOfSeats(4);
+        car.setIsVerified(true);
+        vehicleRepository.save(car);
+    }
+
+    private String bookAndAccept(String driver, String rider, String rideId, RoutePoint from, RoutePoint to) {
+        Map<String, Object> request = new HashMap<>();
+        request.put("seatsRequested", 1);
+        request.put("pickup", Map.of("latitude", from.lat(), "longitude", from.lng()));
+        request.put("drop", Map.of("latitude", to.lat(), "longitude", to.lng()));
+        String bookingId = ok(post(rider, "/api/v1/rides/" + rideId + "/bookings", request)).get("bookingId").asText();
+        ok(post(driver, "/api/v1/bookings/" + bookingId + "/accept", null));
+        return bookingId;
+    }
+
+    private BlockingQueue<Map<?, ?>> listen(String userId) throws Exception {
+        WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
+        client.setMessageConverter(new MappingJackson2MessageConverter());
+        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+        headers.add(HttpHeaders.AUTHORIZATION, "Bearer " + userId);
+        StompSession session = client.connectAsync("ws://localhost:" + port + "/ws/tracking", headers,
+                new StompSessionHandlerAdapter() {
+                }).get(10, TimeUnit.SECONDS);
+
+        BlockingQueue<Map<?, ?>> messages = new LinkedBlockingQueue<>();
+        session.subscribe("/user/queue/ride-progress", new StompFrameHandler() {
+            @Override
+            public Type getPayloadType(StompHeaders stompHeaders) {
+                return Map.class;
+            }
+
+            @Override
+            public void handleFrame(StompHeaders stompHeaders, Object payload) {
+                messages.add((Map<?, ?>) payload);
+            }
+        });
+        return messages;
+    }
+
+    private Map<String, Object> place(String name, double latitude, double longitude) {
+        return Map.of("name", name, "address", name, "latitude", latitude, "longitude", longitude);
+    }
+
+    private String status(String caller, String bookingId) {
+        return ok(get(caller, "/api/v1/bookings/" + bookingId)).get("status").asText();
+    }
+
+    private ResponseEntity<JsonNode> get(String userId, String path) {
+        return exchange(userId, HttpMethod.GET, path, null);
+    }
+
+    private ResponseEntity<JsonNode> post(String userId, String path, Object body) {
+        return exchange(userId, HttpMethod.POST, path, body);
+    }
+
+    private ResponseEntity<JsonNode> exchange(String userId, HttpMethod method, String path, Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(userId);
+        return rest.exchange(path, method, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private JsonNode ok(ResponseEntity<JsonNode> response) {
+        assertThat(response.getStatusCode().is2xxSuccessful())
+                .as("%s %s", response.getStatusCode(), response.getBody())
+                .isTrue();
+        return response.getBody();
+    }
+}
