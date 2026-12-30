@@ -8,11 +8,15 @@ import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.route.RouteGenerationState;
+import com.linkride.backend.safety.ReportRepository;
+import com.linkride.backend.safety.Visibility;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Phase 2B.3: coarse, inexpensive metadata filtering only — seat capacity, successful routing,
@@ -41,6 +45,7 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
 
     private final RideRepository rideRepository;
     private final UserRepository userRepository;
+    private final ReportRepository reportRepository;
     private final MatchingProperties matchingProperties;
 
     @Override
@@ -52,7 +57,7 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
         User passenger = userRepository.findById(context.getPassengerId())
                 .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
 
-        return rideRepository.findCandidatesForSearch(
+        List<Ride> candidates = rideRepository.findCandidatesForSearch(
                 request.getPassengerCount(),
                 RouteGenerationState.READY,
                 RideStatus.SCHEDULED,
@@ -60,5 +65,8 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
                 desiredDeparture.plusMinutes(windowMinutes),
                 context.getPassengerId(),
                 CollegeAccess.collegeIdOf(passenger));
+
+        Set<UUID> hidden = reportRepository.hiddenFrom(context.getPassengerId());
+        return candidates.stream().filter(ride -> Visibility.canSee(hidden, ride)).toList();
     }
 }

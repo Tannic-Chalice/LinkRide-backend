@@ -185,7 +185,7 @@ public class UserService {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
-        CollegeAccess.collegeIdOf(user);
+        CollegeAccess.requireCollege(user);
 
         return new AuthResponse(user, accessToken, refreshToken, expiresIn);
     }

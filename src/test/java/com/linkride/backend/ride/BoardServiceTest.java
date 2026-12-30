@@ -10,6 +10,8 @@ import com.linkride.backend.location.GeoPoint;
 import com.linkride.backend.location.GeoPointDto;
 import com.linkride.backend.location.GeoPoints;
 import com.linkride.backend.repository.UserRepository;
+import com.linkride.backend.safety.Report;
+import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.repository.VehicleRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +60,8 @@ class BoardServiceTest {
     private VehicleRepository vehicleRepository;
     @Autowired
     private CollegeRepository collegeRepository;
+    @Autowired
+    private ReportRepository reportRepository;
 
     private College college;
     private User viewer;
@@ -126,6 +130,32 @@ class BoardServiceTest {
         }
 
         assertThat(ids(Direction.TO_CAMPUS)).hasSize(50);
+    }
+
+    @Test
+    void leavesOutReportedPairsBothWaysAndRestrictedDrivers() {
+        User iReported = newStudent(college);
+        User reportedMe = newStudent(college);
+        User blocked = newStudent(college);
+        blocked.setBlocked(true);
+        userRepository.save(blocked);
+        reportRepository.save(report(viewer, iReported));
+        reportRepository.save(report(reportedMe, viewer));
+        ride(iReported, Direction.TO_CAMPUS, 2);
+        ride(reportedMe, Direction.TO_CAMPUS, 2);
+        ride(blocked, Direction.TO_CAMPUS, 2);
+
+        assertThat(ids(Direction.TO_CAMPUS)).isEmpty();
+    }
+
+    private Report report(User by, User about) {
+        Report report = new Report();
+        report.setCollegeId(college.getCollegeId());
+        report.setReporterId(by.getId());
+        report.setReportedId(about.getId());
+        report.setBookingId(UUID.randomUUID());
+        report.setReason("reason");
+        return report;
     }
 
     private List<UUID> ids(Direction direction) {

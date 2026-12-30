@@ -33,6 +33,13 @@ public class User {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "college_id")
     private College college;
+    /** Set and lifted by the college admin; see {@link #isRestrictedAt}. */
+    @JsonIgnore
+    @Column(name = "suspended_until")
+    private OffsetDateTime suspendedUntil;
+    @JsonIgnore
+    @Column(name = "blocked", nullable = false)
+    private boolean blocked;
     @Column(name = "gender")
     private String gender;
     @Column(name = "rating")
@@ -45,4 +52,9 @@ public class User {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private OffsetDateTime updatedAt;
+
+    /** Blocked, or suspended for a period that covers {@code time}. */
+    public boolean isRestrictedAt(OffsetDateTime time) {
+        return blocked || (suspendedUntil != null && time.isBefore(suspendedUntil));
+    }
 }

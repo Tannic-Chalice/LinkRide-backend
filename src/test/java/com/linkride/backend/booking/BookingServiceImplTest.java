@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import java.util.Set;
+import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.college.College;
 import com.linkride.backend.discovery.LatLngDto;
 import com.linkride.backend.entity.User;
@@ -44,6 +46,8 @@ class BookingServiceImplTest {
     @Mock
     private UserRepository userRepository;
     @Mock
+    private ReportRepository reportRepository;
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     private BookingServiceImpl bookingService;
@@ -57,7 +61,8 @@ class BookingServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, eventPublisher);
+        bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, reportRepository,
+                eventPublisher);
 
         driverId = UUID.randomUUID();
         passengerId = UUID.randomUUID();
@@ -629,5 +634,30 @@ class BookingServiceImplTest {
         assertThatThrownBy(() -> bookingService.cancelBooking(passengerId, booking.getBookingId()))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("already updated by another request");
+    }
+
+    @Test
+    void requestBooking_reportedPair_is404() {
+        when(reportRepository.hiddenFrom(passengerId)).thenReturn(Set.of(driverId));
+
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void requestBooking_blockedDriver_is404() {
+        driver.setBlocked(true);
+
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void acceptBooking_reportedPair_is409() {
+        Booking booking = pendingBooking();
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        when(reportRepository.hiddenFrom(driverId)).thenReturn(Set.of(passengerId));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOf(ResponseStatusException.class);
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
     }
 }

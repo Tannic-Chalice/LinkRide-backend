@@ -9,6 +9,8 @@ import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
+import com.linkride.backend.safety.ReportRepository;
+import com.linkride.backend.safety.Visibility;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,6 +34,7 @@ public class BookingServiceImpl implements BookingService {
     private final BookingRepository bookingRepository;
     private final RideRepository rideRepository;
     private final UserRepository userRepository;
+    private final ReportRepository reportRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -60,7 +63,8 @@ public class BookingServiceImpl implements BookingService {
 
         UUID collegeId = CollegeAccess.collegeIdOf(passenger);
         College rideCollege = ride.getDriver().getCollege();
-        if (rideCollege == null || !rideCollege.getCollegeId().equals(collegeId)) {
+        if (rideCollege == null || !rideCollege.getCollegeId().equals(collegeId)
+                || !Visibility.canSee(reportRepository.hiddenFrom(passengerId), ride)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found");
         }
 
@@ -201,6 +205,10 @@ public class BookingServiceImpl implements BookingService {
         if (driverCollege == null || passengerCollege == null
                 || !driverCollege.getCollegeId().equals(passengerCollege.getCollegeId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This rider is not from your college");
+        }
+
+        if (reportRepository.hiddenFrom(driverId).contains(booking.getPassenger().getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This request can no longer be accepted");
         }
 
         int rowsReserved = rideRepository.reserveSeats(ride.getRideId(), booking.getSeatsRequested());

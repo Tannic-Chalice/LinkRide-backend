@@ -1,5 +1,7 @@
 package com.linkride.backend.discovery;
 
+import java.util.Set;
+import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.college.College;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
@@ -38,13 +40,17 @@ class CandidateGenerationServiceImplTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private ReportRepository reportRepository;
+
     private CandidateGenerationServiceImpl candidateGenerationService;
 
     @BeforeEach
     void setUp() {
         MatchingProperties matchingProperties = new MatchingProperties();
         matchingProperties.setDepartureWindowMinutes(90);
-        candidateGenerationService = new CandidateGenerationServiceImpl(rideRepository, userRepository, matchingProperties);
+        candidateGenerationService = new CandidateGenerationServiceImpl(
+                rideRepository, userRepository, reportRepository, matchingProperties);
     }
 
     private TripSearchRequest request(OffsetDateTime desiredDepartureTime, int passengerCount) {
@@ -105,6 +111,8 @@ class CandidateGenerationServiceImplTest {
         studentOfACollege(passengerId);
         Ride ride = new Ride();
         ride.setRideId(UUID.randomUUID());
+        ride.setDriver(new User());
+        ride.setDepartureTime(OffsetDateTime.now().plusHours(2));
         when(rideRepository.findCandidatesForSearch(anyInt(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(List.of(ride));
 
@@ -123,5 +131,35 @@ class CandidateGenerationServiceImplTest {
                 context(passengerId, request(OffsetDateTime.now().plusHours(2), 1))))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
+    void generateCandidates_leavesOutReportedAndRestrictedDrivers() {
+        UUID passengerId = UUID.randomUUID();
+        studentOfACollege(passengerId);
+        Ride reported = rideBy(UUID.randomUUID());
+        Ride blocked = rideBy(UUID.randomUUID());
+        blocked.getDriver().setBlocked(true);
+        Ride suspendedThen = rideBy(UUID.randomUUID());
+        suspendedThen.getDriver().setSuspendedUntil(OffsetDateTime.now().plusDays(1));
+        Ride suspensionOverByThen = rideBy(UUID.randomUUID());
+        suspensionOverByThen.getDriver().setSuspendedUntil(OffsetDateTime.now().plusMinutes(1));
+        when(reportRepository.hiddenFrom(passengerId)).thenReturn(Set.of(reported.getDriver().getId()));
+        when(rideRepository.findCandidatesForSearch(anyInt(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(reported, blocked, suspendedThen, suspensionOverByThen));
+
+        assertThat(candidateGenerationService.generateCandidates(
+                context(passengerId, request(OffsetDateTime.now().plusHours(2), 1))))
+                .containsExactly(suspensionOverByThen);
+    }
+
+    private static Ride rideBy(UUID driverId) {
+        User driver = new User();
+        driver.setId(driverId);
+        Ride ride = new Ride();
+        ride.setRideId(UUID.randomUUID());
+        ride.setDriver(driver);
+        ride.setDepartureTime(OffsetDateTime.now().plusHours(2));
+        return ride;
     }
 }

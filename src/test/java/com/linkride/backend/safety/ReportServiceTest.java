@@ -1,0 +1,124 @@
+package com.linkride.backend.safety;
+
+import com.linkride.backend.booking.Booking;
+import com.linkride.backend.booking.BookingRepository;
+import com.linkride.backend.booking.BookingService;
+import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.College;
+import com.linkride.backend.entity.User;
+import com.linkride.backend.repository.UserRepository;
+import com.linkride.backend.ride.Ride;
+import com.linkride.backend.ride.RideStatus;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ReportServiceTest {
+
+    @Mock
+    private ReportRepository reportRepository;
+    @Mock
+    private BookingRepository bookingRepository;
+    @Mock
+    private BookingService bookingService;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private AdminAccess adminAccess;
+    @InjectMocks
+    private ReportService reportService;
+
+    private final College college = new College();
+    private final User driver = student();
+    private final User rider = student();
+
+    @BeforeEach
+    void setUp() {
+        college.setCollegeId(UUID.randomUUID());
+        driver.setCollege(college);
+        rider.setCollege(college);
+        lenient().when(userRepository.findById(rider.getId())).thenReturn(Optional.of(rider));
+        lenient().when(reportRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+    }
+
+    private static User student() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        return user;
+    }
+
+    private Booking booking(User from, User passenger, BookingStatus status, RideStatus rideStatus) {
+        Ride ride = new Ride();
+        ride.setDriver(from);
+        ride.setStatus(rideStatus);
+        Booking booking = new Booking();
+        booking.setBookingId(UUID.randomUUID());
+        booking.setRide(ride);
+        booking.setPassenger(passenger);
+        booking.setStatus(status);
+        lenient().when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        return booking;
+    }
+
+    @Test
+    void file_bySomeoneNotOnTheBooking_is404() {
+        Booking booking = booking(driver, rider, BookingStatus.COMPLETED, RideStatus.COMPLETED);
+
+        assertThatThrownBy(() -> reportService.file(UUID.randomUUID(), booking.getBookingId(), "rude"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(reportRepository, never()).save(any());
+    }
+
+    @Test
+    void file_savesTheOtherPersonAsReported() {
+        Booking booking = booking(driver, rider, BookingStatus.COMPLETED, RideStatus.COMPLETED);
+
+        reportService.file(rider.getId(), booking.getBookingId(), "rude");
+
+        ArgumentCaptor<Report> saved = ArgumentCaptor.forClass(Report.class);
+        verify(reportRepository).save(saved.capture());
+        assertThat(saved.getValue().getReportedId()).isEqualTo(driver.getId());
+        assertThat(saved.getValue().getReporterId()).isEqualTo(rider.getId());
+        assertThat(saved.getValue().getCollegeId()).isEqualTo(college.getCollegeId());
+        assertThat(saved.getValue().getStatus()).isEqualTo(ReportStatus.OPEN);
+    }
+
+    @Test
+    void file_cancelsOnlyTheUpcomingBookingsBetweenTheTwo() {
+        Booking past = booking(driver, rider, BookingStatus.COMPLETED, RideStatus.COMPLETED);
+        Booking upcoming = booking(driver, rider, BookingStatus.ACCEPTED, RideStatus.SCHEDULED);
+        Booking theOtherWayRound = booking(rider, driver, BookingStatus.PENDING, RideStatus.SCHEDULED);
+        Booking running = booking(driver, rider, BookingStatus.ACCEPTED, RideStatus.IN_PROGRESS);
+        Booking withSomeoneElse = booking(student(), rider, BookingStatus.ACCEPTED, RideStatus.SCHEDULED);
+        when(bookingRepository.findByPassenger_Id(rider.getId()))
+                .thenReturn(List.of(past, upcoming, running, withSomeoneElse));
+        when(bookingRepository.findByPassenger_Id(driver.getId())).thenReturn(List.of(theOtherWayRound));
+
+        reportService.file(rider.getId(), past.getBookingId(), "rude");
+
+        verify(bookingService).cancelBooking(rider.getId(), upcoming.getBookingId());
+        verify(bookingService).cancelBooking(rider.getId(), theOtherWayRound.getBookingId());
+        verify(bookingService, never()).cancelBooking(rider.getId(), running.getBookingId());
+        verify(bookingService, never()).cancelBooking(rider.getId(), withSomeoneElse.getBookingId());
+    }
+}
