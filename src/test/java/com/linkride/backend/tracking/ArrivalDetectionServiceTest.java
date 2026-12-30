@@ -202,4 +202,16 @@ class ArrivalDetectionServiceTest {
         assertThat(state.getArrivalHighWaterMark()).isEmpty();
         verify(eventPublisher, never()).publishEvent(org.mockito.ArgumentMatchers.any(Object.class));
     }
+    @Test
+    void evaluate_driverPastPickup_notifiesArrivedOnlyOnce() {
+        Booking booking = acceptedBooking(UUID.randomUUID(), UUID.randomUUID(), LAT, START_LNG);
+        LiveRideState state = freshState();
+
+        service.evaluate(geometry, progressAt(800), List.of(booking), state);
+        service.evaluate(geometry, progressAt(900), List.of(booking), state);
+
+        org.mockito.Mockito.verify(eventPublisher, org.mockito.Mockito.times(1))
+                .publishEvent(org.mockito.ArgumentMatchers.any(com.linkride.backend.notification.NotificationEvent.class));
+    }
+
 }
