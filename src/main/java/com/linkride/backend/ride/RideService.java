@@ -1,8 +1,12 @@
 package com.linkride.backend.ride;
 
+import java.time.OffsetDateTime;
+import java.util.Comparator;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.CampusRule;
+import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.location.GeoPointDto;
@@ -40,6 +44,7 @@ public class RideService {
     private final BookingRepository bookingRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final LiveRideStateStore liveRideStateStore;
+    private final CampusRule campusRule;
 
     /**
      * Creates a ride for the authenticated driver.
@@ -58,8 +63,9 @@ public class RideService {
         User driver = userRepository.findById(driverId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Authenticated user not found in the system"));
+        CollegeAccess.collegeIdOf(driver);
 
-        Vehicle vehicle = vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId)
+        Vehicle vehicle = vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
                         "No active, verified vehicle found. Register and verify a vehicle before creating rides."));
@@ -72,6 +78,19 @@ public class RideService {
 
         if (isSameLocation(request.getPickup(), request.getDestination())) {
             throw new IllegalArgumentException("Pickup and destination must not be the same location");
+        }
+
+        if (campusRule.directionOf(driver.getCollege(), request.getPickup(), request.getDestination()).isEmpty()) {
+            throw new IllegalArgumentException("Rides must start or end at campus");
+        }
+
+        if (!driver.getCollege().licenceCovers(request.getDepartureTime())) {
+            throw new IllegalArgumentException("This ride leaves after your college's LinkRide licence ends");
+        }
+
+        boolean sameGenderOnly = Boolean.TRUE.equals(request.getSameGenderOnly());
+        if (sameGenderOnly && driver.getGender() == null) {
+            throw new IllegalArgumentException("Add your gender before offering a same-gender ride");
         }
 
         List<GeoPointDto> waypointDtos = request.getWaypoints() != null ? request.getWaypoints() : List.of();
@@ -87,6 +106,7 @@ public class RideService {
         ride.setTotalSeats(vehicle.getNoOfSeats());
         ride.setAvailableSeats(request.getOfferedSeats());
         ride.setRepeatSchedule(request.getRepeatSchedule());
+        ride.setSameGenderOnly(sameGenderOnly);
 
         if (request.getPreferences() != null) {
             ride.setQuietRide(request.getPreferences().getQuietRide());
@@ -143,6 +163,33 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
         }
 
+        if (bookingRepository.findByRide_RideId(rideId).stream()
+                .anyMatch(b -> b.getStatus() == BookingStatus.CHECKED_IN)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Riders are already in the car. Start the ride and complete it");
+        }
+
+        return cancel(ride, "was cancelled by the driver.");
+    }
+
+    /** For LinkRide itself cancelling a ride: driver and riders are told why. Leaves a boarded ride alone. */
+    @Transactional
+    public void cancelForSystem(UUID rideId, String because) {
+        Ride ride = rideRepository.findById(rideId).orElseThrow();
+        if (bookingRepository.findByRide_RideId(rideId).stream()
+                .anyMatch(b -> b.getStatus() == BookingStatus.CHECKED_IN)) {
+            return;
+        }
+        cancel(ride, "was cancelled because " + because + ".");
+        eventPublisher.publishEvent(new NotificationEvent(
+                ride.getDriver().getId(), NotificationCategory.RIDE, "RIDE_CANCELLED",
+                "Ride cancelled",
+                "Your ride to " + ride.getDestination().getName() + " was cancelled because " + because + ".",
+                "RIDE", rideId));
+    }
+
+    private RideResponse cancel(Ride ride, String how) {
+        UUID rideId = ride.getRideId();
         if (rideRepository.cancelIfScheduled(rideId) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride cannot be cancelled from its current state");
         }
@@ -163,7 +210,7 @@ public class RideService {
             eventPublisher.publishEvent(new NotificationEvent(
                     booking.getPassenger().getId(), NotificationCategory.RIDE, "RIDE_CANCELLED",
                     "Ride cancelled",
-                    "Your ride to " + ride.getDestination().getName() + " was cancelled by the driver.",
+                    "Your ride to " + ride.getDestination().getName() + " " + how,
                     "BOOKING", booking.getBookingId()));
         }
 
@@ -172,6 +219,17 @@ public class RideService {
         liveRideStateStore.remove(rideId);
 
         return RideResponse.from(ride, rideWaypointRepository.findByRide_RideIdOrderBySequenceAsc(rideId));
+    }
+
+    /** The driver's rides still to come or under way, soonest first. */
+    @Transactional(readOnly = true)
+    public List<RideResponse> upcomingRides(UUID driverId) {
+        return rideRepository.findByDriver_IdIn(List.of(driverId)).stream()
+                .filter(ride -> ride.getStatus() == RideStatus.SCHEDULED || ride.getStatus() == RideStatus.IN_PROGRESS)
+                .sorted(Comparator.comparing(Ride::getDepartureTime))
+                .map(ride -> RideResponse.from(ride,
+                        rideWaypointRepository.findByRide_RideIdOrderBySequenceAsc(ride.getRideId())))
+                .toList();
     }
 
     /**
@@ -186,6 +244,12 @@ public class RideService {
 
         if (!ride.getDriver().getId().equals(driverId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
+        }
+
+        if (ride.getDepartureTime() != null
+                && ride.getDepartureTime().isAfter(OffsetDateTime.now().plusHours(2))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A ride can be started from two hours before its departure time");
         }
 
         if (rideRepository.startIfScheduled(rideId) == 0) {
@@ -233,6 +297,7 @@ public class RideService {
         List<Booking> checkedInBookings = bookingRepository.findByRide_RideIdAndStatus(rideId, BookingStatus.CHECKED_IN);
 
         ride.setStatus(RideStatus.COMPLETED);
+        ride.setEndedAt(OffsetDateTime.now());
         // Order matters: see BookingRepository.markNoShowAllAcceptedBookingsForRide.
         bookingRepository.markNoShowAllAcceptedBookingsForRide(rideId);
         bookingRepository.completeAllCheckedInBookingsForRide(rideId);

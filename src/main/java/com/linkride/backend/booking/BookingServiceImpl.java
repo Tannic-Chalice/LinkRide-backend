@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.notification.NotificationCategory;
 import com.linkride.backend.notification.NotificationEvent;
@@ -7,6 +9,8 @@ import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
+import com.linkride.backend.safety.ReportRepository;
+import com.linkride.backend.safety.Visibility;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,12 +34,14 @@ public class BookingServiceImpl implements BookingService {
     private final BookingRepository bookingRepository;
     private final RideRepository rideRepository;
     private final UserRepository userRepository;
+    private final ReportRepository reportRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Creates a PENDING booking request. Business rules enforced:
      * <ul>
      *   <li>Passenger and ride must exist.</li>
+     *   <li>A ride from another college is reported as not existing.</li>
      *   <li>A passenger may not request their own ride.</li>
      *   <li>The ride must be {@code SCHEDULED} — no requests once it's started/finished/cancelled.</li>
      *   <li>Enough seats must be available — a soft check; the actual reservation happens
@@ -54,6 +60,18 @@ public class BookingServiceImpl implements BookingService {
 
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        UUID collegeId = CollegeAccess.collegeIdOf(passenger);
+        College rideCollege = ride.getDriver().getCollege();
+        if (rideCollege == null || !rideCollege.getCollegeId().equals(collegeId)
+                || !Visibility.canSee(reportRepository.hiddenFrom(passengerId),
+                        reportRepository.ridesWithSomeoneHiddenFrom(passengerId), passenger, ride)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found");
+        }
+
+        if (!rideCollege.licenceCovers(ride.getDepartureTime())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is not open for booking");
+        }
 
         if (ride.getDriver().getId().equals(passengerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot request to join your own ride");
@@ -183,6 +201,27 @@ public class BookingServiceImpl implements BookingService {
 
         if (ride.getStatus() != RideStatus.SCHEDULED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer open for booking");
+        }
+
+        // Requests made before colleges existed could otherwise be accepted across the wall,
+        // which would hand each side the other's phone number.
+        College driverCollege = ride.getDriver().getCollege();
+        College passengerCollege = booking.getPassenger().getCollege();
+        if (driverCollege == null || passengerCollege == null
+                || !driverCollege.getCollegeId().equals(passengerCollege.getCollegeId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This rider is not from your college");
+        }
+
+        if (driverCollege.licenceHasEnded() || !driverCollege.licenceCovers(ride.getDepartureTime())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Your college's LinkRide licence does not cover this ride");
+        }
+
+        if (reportRepository.hiddenFrom(driverId).contains(booking.getPassenger().getId())
+                || reportRepository.ridesWithSomeoneHiddenFrom(booking.getPassenger().getId())
+                        .contains(ride.getRideId())
+                || !Visibility.genderAllows(booking.getPassenger(), ride)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This request can no longer be accepted");
         }
 
         int rowsReserved = rideRepository.reserveSeats(ride.getRideId(), booking.getSeatsRequested());

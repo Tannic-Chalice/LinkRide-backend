@@ -43,6 +43,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
      * end-to-end verification of the event -> notification pipeline without a mobile client. */
     List<Notification> findTop50ByOrderByCreatedAtDesc();
 
+    void deleteByRecipientUserId(UUID recipientUserId);
+
     Optional<Notification> findByNotificationIdAndRecipientUserId(UUID notificationId, UUID recipientUserId);
 
     @Modifying

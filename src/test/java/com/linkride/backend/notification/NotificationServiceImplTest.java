@@ -204,4 +204,25 @@ class NotificationServiceImplTest {
         token.setPlatform(DevicePlatform.ANDROID);
         return token;
     }
+
+    @Test
+    void createAndDeliver_anSosIsPushedEvenWhenTheCategoryIsMuted() {
+        NotificationPreference muted = new NotificationPreference();
+        muted.setPushEnabled(false);
+        lenient().when(preferenceRepository.findByUserIdAndCategory(recipientId, NotificationCategory.SYSTEM))
+                .thenReturn(Optional.of(muted));
+        when(notificationRepository.save(any())).thenAnswer(call -> {
+            Notification saved = call.getArgument(0);
+            saved.setNotificationId(UUID.randomUUID());
+            return saved;
+        });
+        DeviceToken token = new DeviceToken();
+        token.setFcmToken("phone");
+        when(deviceTokenRepository.findByUserIdAndActiveTrue(recipientId)).thenReturn(List.of(token));
+
+        notificationService.createAndDeliver(new NotificationEvent(recipientId, NotificationCategory.SYSTEM,
+                NotificationEvent.SOS_RAISED, "SOS", "body", "SOS", UUID.randomUUID()));
+
+        verify(fcmPushSender).send(eq("phone"), eq("SOS"), eq("body"), any());
+    }
 }

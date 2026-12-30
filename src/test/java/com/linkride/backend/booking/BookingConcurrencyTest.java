@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.discovery.LatLngDto;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
@@ -96,6 +98,11 @@ class BookingConcurrencyTest {
     private UserRepository userRepository;
     @Autowired
     private VehicleRepository vehicleRepository;
+    @Autowired
+    private CollegeRepository collegeRepository;
+
+    /** Everyone in a test belongs to the same college, so booking is allowed between them. */
+    private College college;
 
     @Autowired
     private BookingServiceImpl bookingService;
@@ -186,12 +193,23 @@ class BookingConcurrencyTest {
         return request;
     }
 
+    private College college() {
+        if (college == null) {
+            College c = new College();
+            c.setName("Test College");
+            c.setEmailDomain(UUID.randomUUID() + ".edu");
+            college = collegeRepository.save(c);
+        }
+        return college;
+    }
+
     private User persistUser() {
         User user = new User();
         user.setId(UUID.randomUUID());
         user.setFullName("Test User");
         user.setCollegeEmail("user-" + UUID.randomUUID() + "@test.edu");
         user.setPhoneNumber(String.valueOf(PHONE_SEQ.incrementAndGet()));
+        user.setCollege(college());
         return userRepository.save(user);
     }
 

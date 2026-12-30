@@ -12,6 +12,8 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, UUID> 
 
     Optional<DeviceToken> findByFcmToken(String fcmToken);
 
+    void deleteByUserId(UUID userId);
+
     List<DeviceToken> findByUserIdAndActiveTrue(UUID userId);
 
     Optional<DeviceToken> findByFcmTokenAndUserId(String fcmToken, UUID userId);

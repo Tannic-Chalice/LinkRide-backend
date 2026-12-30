@@ -42,6 +42,10 @@ public class Vehicle {
     @Column(name = "is_verified")
     private Boolean isVerified = false;
 
+    /** Why the college turned it down; null while waiting or once approved. */
+    @Column(name = "rejection_reason")
+    private String rejectionReason;
+
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
