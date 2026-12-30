@@ -275,6 +275,15 @@ class RideJourneyEndToEndTest {
                 .isEqualTo(rideId);
         ok(post(admin, "/api/v1/admin/reports/" + reportId + "/close", Map.of("status", "ACTIONED")));
 
+        assertThat(ok(get(admin, "/api/v1/admin/stats")).get("studentsSignedUp").asInt()).isPositive();
+        assertThat(get(rider, "/api/v1/admin/stats").getStatusCode().value()).isEqualTo(403);
+        ok(post(admin, "/api/v1/admin/announcements", Map.of("title", "Holiday", "body", "x".repeat(1000))));
+        assertThat(ok(get(rider, "/api/v1/notifications?size=100")).toString()).contains("COLLEGE_ANNOUNCEMENT");
+        assertThat(post(admin, "/api/v1/admin/announcements", Map.of("title", "", "body", "text"))
+                .getStatusCode().value()).isEqualTo(400);
+        assertThat(post(admin, "/api/v1/admin/announcements", Map.of("title", "Long", "body", "x".repeat(1001)))
+                .getStatusCode().value()).isEqualTo(400);
+
         ok(post(admin, "/api/v1/admin/students/" + driver + "/block", null));
         assertThat(rideRepository.findById(UUID.fromString(rideId)).orElseThrow().getStatus())
                 .isEqualTo(RideStatus.CANCELLED);
