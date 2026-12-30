@@ -31,4 +31,8 @@ public class College {
 
     @Column(name = "campus_lng", nullable = false)
     private double campusLng;
+
+    /** Told about every SOS raised on a ride of this college. */
+    @Column(name = "safety_contact_email")
+    private String safetyContactEmail;
 }

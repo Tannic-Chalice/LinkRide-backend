@@ -17,6 +17,9 @@ import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.safety.CollegeAdminRepository;
 import com.linkride.backend.safety.RestrictionService;
+import com.linkride.backend.safety.SosEventRepository;
+import com.linkride.backend.safety.TripLinkRepository;
+import com.linkride.backend.safety.TrustedContactRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,6 +56,9 @@ class AccountServiceTest {
     @Mock private CollegeAdminRepository adminRepository;
     @Mock private RestrictionService restrictions;
     @Mock private RestrictionHolds holds;
+    @Mock private TrustedContactRepository trustedContacts;
+    @Mock private TripLinkRepository tripLinks;
+    @Mock private SosEventRepository sosEvents;
     @InjectMocks private AccountService service;
 
     private final User student = new User();
@@ -132,6 +138,15 @@ class AccountServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
         verify(supabase, never()).deleteUser(any());
+    }
+
+    @Test
+    void delete_removesTheTrustedContactTripLinksAndPhoneLocations() {
+        delete();
+
+        verify(trustedContacts).deleteById(student.getId());
+        verify(tripLinks).deleteByCreatedBy(student.getId());
+        verify(sosEvents).eraseRaiserLocation(student.getId());
     }
 
     @Test

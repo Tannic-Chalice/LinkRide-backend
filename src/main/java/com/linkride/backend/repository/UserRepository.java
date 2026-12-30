@@ -15,6 +15,8 @@ import java.util.UUID;
 public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByCollegeEmail(String collegeEmail);
 
+    Optional<User> findByCollegeEmailIgnoreCase(String collegeEmail);
+
     /** Devtools only: finds every seeded user by their {@code @<seedEmailDomain>} marker suffix, for {@code reset()}. */
     List<User> findByCollegeEmailEndingWith(String suffix);
 

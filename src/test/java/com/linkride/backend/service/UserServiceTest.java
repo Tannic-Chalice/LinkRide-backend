@@ -180,6 +180,28 @@ class UserServiceTest {
         assertThat(response.getUser().getCollege()).isSameAs(college);
     }
 
+    @Test
+    void registerUser_gender_isOptionalAndStoredInCapitals() throws Exception {
+        supabaseSignsUp();
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(userService.registerUser(signupRequest("a", "a")).getUser().getGender()).isNull();
+        SignupRequest request = signupRequest("a", "a");
+        request.setGender("female");
+        assertThat(userService.registerUser(request).getUser().getGender()).isEqualTo("FEMALE");
+    }
+
+    @Test
+    void registerUser_unknownGenderValue_isRefusedBeforeCallingSupabase() {
+        SignupRequest request = signupRequest("a", "a");
+        request.setGender("banana");
+
+        assertThatThrownBy(() -> userService.registerUser(request))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Gender must be MALE, FEMALE or OTHER");
+        verifyNoInteractions(restTemplate);
+    }
+
     private UUID supabaseSignsUp() throws Exception {
         when(collegeRepository.findByEmailDomain("college.edu")).thenReturn(Optional.of(new College()));
         UUID id = UUID.randomUUID();

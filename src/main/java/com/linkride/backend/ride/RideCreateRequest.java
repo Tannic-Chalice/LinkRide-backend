@@ -42,4 +42,6 @@ public class RideCreateRequest {
 
     @Valid
     private RidePreferencesDto preferences;
+
+    private Boolean sameGenderOnly;
 }

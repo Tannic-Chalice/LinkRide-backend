@@ -1,5 +1,8 @@
 package com.linkride.backend.ride;
 
+import com.linkride.backend.booking.Booking;
+import com.linkride.backend.booking.BookingRepository;
+import com.linkride.backend.booking.BookingStatus;
 import com.linkride.backend.college.CampusRule;
 import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeRepository;
@@ -62,6 +65,9 @@ class BoardServiceTest {
     private CollegeRepository collegeRepository;
     @Autowired
     private ReportRepository reportRepository;
+
+    @Autowired
+    private BookingRepository bookingRepository;
 
     private College college;
     private User viewer;
@@ -146,6 +152,51 @@ class BoardServiceTest {
         ride(blocked, Direction.TO_CAMPUS, 2);
 
         assertThat(ids(Direction.TO_CAMPUS)).isEmpty();
+    }
+
+    @Test
+    void showsSameGenderRidesOnlyToThatGender() {
+        User driver = newStudent(college);
+        driver.setGender("FEMALE");
+        userRepository.save(driver);
+        Ride ride = ride(driver, Direction.TO_CAMPUS, 2);
+        ride.setSameGenderOnly(true);
+        rideRepository.save(ride);
+
+        assertThat(ids(Direction.TO_CAMPUS)).isEmpty();
+        viewer.setGender("MALE");
+        userRepository.save(viewer);
+        assertThat(ids(Direction.TO_CAMPUS)).isEmpty();
+        viewer.setGender("FEMALE");
+        userRepository.save(viewer);
+        assertThat(ids(Direction.TO_CAMPUS)).containsExactly(ride.getRideId());
+    }
+
+    @Test
+    void leavesOutRidesCarryingSomeoneTheViewerNeverSeesAgain() {
+        User iReported = newStudent(college);
+        User reportedMe = newStudent(college);
+        reportRepository.save(report(viewer, iReported));
+        reportRepository.save(report(reportedMe, viewer));
+        carry(ride(newStudent(college), Direction.TO_CAMPUS, 2), iReported, BookingStatus.ACCEPTED);
+        carry(ride(newStudent(college), Direction.TO_CAMPUS, 3), reportedMe, BookingStatus.ACCEPTED);
+        Ride onlyAsked = ride(newStudent(college), Direction.TO_CAMPUS, 4);
+        carry(onlyAsked, iReported, BookingStatus.PENDING);
+
+        assertThat(ids(Direction.TO_CAMPUS)).containsExactly(onlyAsked.getRideId());
+    }
+
+    private void carry(Ride ride, User passenger, BookingStatus status) {
+        Booking booking = new Booking();
+        booking.setRide(ride);
+        booking.setPassenger(passenger);
+        booking.setSeatsRequested(1);
+        booking.setPickupLat(CAMPUS_LAT);
+        booking.setPickupLng(CAMPUS_LNG);
+        booking.setDropLat(CAMPUS_LAT);
+        booking.setDropLng(CAMPUS_LNG);
+        booking.setStatus(status);
+        bookingRepository.save(booking);
     }
 
     private Report report(User by, User about) {

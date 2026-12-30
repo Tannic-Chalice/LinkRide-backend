@@ -164,4 +164,45 @@ class ReportServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
     }
+
+    @Test
+    void file_byACoRiderOfTheSameRide_reportsThatPassengerAndCancelsOnlyTheReportersSharedBooking() {
+        User other = student();
+        Booking theirs = booking(driver, other, BookingStatus.COMPLETED, RideStatus.COMPLETED);
+        theirs.getRide().setRideId(UUID.randomUUID());
+        Booking mine = booking(driver, rider, BookingStatus.COMPLETED, RideStatus.COMPLETED);
+        mine.setRide(theirs.getRide());
+        Booking nextShared = booking(student(), rider, BookingStatus.ACCEPTED, RideStatus.SCHEDULED);
+        nextShared.getRide().setRideId(UUID.randomUUID());
+        Booking otherThere = booking(driver, other, BookingStatus.ACCEPTED, RideStatus.SCHEDULED);
+        otherThere.setRide(nextShared.getRide());
+        when(bookingRepository.findByRide_RideId(theirs.getRide().getRideId())).thenReturn(List.of(theirs, mine));
+        when(bookingRepository.findByRide_RideId(nextShared.getRide().getRideId()))
+                .thenReturn(List.of(nextShared, otherThere));
+        when(bookingRepository.findByPassenger_Id(rider.getId())).thenReturn(List.of(mine, nextShared));
+        when(bookingRepository.findByPassenger_Id(other.getId())).thenReturn(List.of(theirs, otherThere));
+
+        reportService.file(rider.getId(), theirs.getBookingId(), "rude");
+
+        ArgumentCaptor<Report> saved = ArgumentCaptor.forClass(Report.class);
+        verify(reportRepository).save(saved.capture());
+        assertThat(saved.getValue().getReportedId()).isEqualTo(other.getId());
+        verify(bookingService).cancelBooking(rider.getId(), nextShared.getBookingId());
+        verify(bookingService, never()).cancelBooking(rider.getId(), otherThere.getBookingId());
+    }
+
+    @Test
+    void file_byACoRiderWhoNeverRodeWithThem_is404() {
+        User other = student();
+        Booking theirs = booking(driver, other, BookingStatus.COMPLETED, RideStatus.COMPLETED);
+        theirs.getRide().setRideId(UUID.randomUUID());
+        Booking onlyAsked = booking(driver, rider, BookingStatus.REJECTED, RideStatus.COMPLETED);
+        onlyAsked.setRide(theirs.getRide());
+        when(bookingRepository.findByRide_RideId(theirs.getRide().getRideId())).thenReturn(List.of(theirs, onlyAsked));
+
+        assertThatThrownBy(() -> reportService.file(rider.getId(), theirs.getBookingId(), "rude"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(reportRepository, never()).save(any());
+    }
 }

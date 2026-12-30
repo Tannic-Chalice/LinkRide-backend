@@ -67,6 +67,7 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
                 CollegeAccess.collegeIdOf(passenger));
 
         Set<UUID> hidden = reportRepository.hiddenFrom(context.getPassengerId());
-        return candidates.stream().filter(ride -> Visibility.canSee(hidden, ride)).toList();
+        Set<UUID> hiddenRides = reportRepository.ridesWithSomeoneHiddenFrom(context.getPassengerId());
+        return candidates.stream().filter(ride -> Visibility.canSee(hidden, hiddenRides, passenger, ride)).toList();
     }
 }

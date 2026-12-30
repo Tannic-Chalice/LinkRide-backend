@@ -24,4 +24,7 @@ public class SignupRequest {
 
     @NotBlank(message = "Accept the terms and privacy notice")
     private String acceptedTermsVersion;
+
+    /** Optional: MALE, FEMALE or OTHER. Needed only for same-gender rides. */
+    private String gender;
 }
