@@ -21,4 +21,7 @@ public class SignupRequest {
 
     @NotBlank(message = "Confirm password is required")
     private String confirmPassword;
+
+    @NotBlank(message = "Accept the terms and privacy notice")
+    private String acceptedTermsVersion;
 }

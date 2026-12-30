@@ -1,5 +1,10 @@
 package com.linkride.backend.service;
 
+import com.linkride.backend.account.RestrictionHolds;
+import com.linkride.backend.account.StaleSignups;
+import com.linkride.backend.account.SupabaseAccounts;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linkride.backend.college.College;
@@ -50,13 +55,23 @@ class UserServiceTest {
     @Mock
     private CollegeRepository collegeRepository;
 
+    @Mock
+    private SupabaseAccounts supabase;
+
+    @Mock
+    private RestrictionHolds holds;
+
+    @Mock
+    private StaleSignups staleSignups;
+
     private UserService userService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(userRepository, collegeRepository);
+        userService = new UserService(userRepository, collegeRepository, supabase, holds, staleSignups);
+        ReflectionTestUtils.setField(userService, "termsVersion", "1");
         ReflectionTestUtils.setField(userService, "restTemplate", restTemplate);
         ReflectionTestUtils.setField(userService, "supabaseUrl", "https://example.supabase.co");
         ReflectionTestUtils.setField(userService, "supabasePublishableKey", "test-key");
@@ -69,6 +84,7 @@ class UserServiceTest {
         r.setEmail("test@college.edu");
         r.setPassword(password);
         r.setConfirmPassword(confirmPassword);
+        r.setAcceptedTermsVersion("1");
         return r;
     }
 
@@ -157,11 +173,62 @@ class UserServiceTest {
         JsonNode body = objectMapper.readTree("{\"id\":\"" + UUID.randomUUID() + "\"}");
         when(restTemplate.postForEntity(anyString(), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(body));
-        when(userRepository.save(any(User.class))).thenAnswer(call -> call.getArgument(0));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
 
         AuthResponse response = userService.registerUser(signupRequest("a", "a"));
 
         assertThat(response.getUser().getCollege()).isSameAs(college);
+    }
+
+    private UUID supabaseSignsUp() throws Exception {
+        when(collegeRepository.findByEmailDomain("college.edu")).thenReturn(Optional.of(new College()));
+        UUID id = UUID.randomUUID();
+        when(restTemplate.postForEntity(anyString(), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(objectMapper.readTree("{\"id\":\"" + id + "\"}")));
+        return id;
+    }
+
+    @Test
+    void registerUser_withoutTheCurrentTerms_isRefusedBeforeCallingSupabase() {
+        SignupRequest request = signupRequest("a", "a");
+        request.setAcceptedTermsVersion("0");
+
+        assertThatThrownBy(() -> userService.registerUser(request))
+                .isExactlyInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(restTemplate);
+    }
+
+    @Test
+    void registerUser_recordsTheTerms_clearsStaleSignups_andReturnsAnyHeldRestriction() throws Exception {
+        supabaseSignsUp();
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        User saved = userService.registerUser(signupRequest("a", "a")).getUser();
+
+        assertThat(saved.getTermsVersion()).isEqualTo("1");
+        assertThat(saved.getTermsAcceptedAt()).isNotNull();
+        verify(staleSignups).clear("test@college.edu", "1234567890");
+        verify(holds).apply(saved);
+    }
+
+    @Test
+    void registerUser_whenTheProfileCannotBeSaved_removesTheNewLogin() throws Exception {
+        UUID id = supabaseSignsUp();
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(new IllegalStateException("phone taken"));
+
+        assertThatThrownBy(() -> userService.registerUser(signupRequest("a", "a")))
+                .hasMessage("phone taken");
+        verify(supabase).deleteUser(id);
+    }
+
+    @Test
+    void registerUser_neverRemovesALoginThatAlreadyHadAProfile() throws Exception {
+        UUID id = supabaseSignsUp();
+        when(userRepository.existsById(id)).thenReturn(true);
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(new IllegalStateException("phone taken"));
+
+        assertThatThrownBy(() -> userService.registerUser(signupRequest("a", "a")));
+        verify(supabase, never()).deleteUser(any());
     }
 
     @Test

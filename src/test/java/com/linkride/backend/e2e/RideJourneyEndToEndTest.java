@@ -1,5 +1,7 @@
 package com.linkride.backend.e2e;
 
+import com.linkride.backend.account.RestrictionHolds;
+import com.linkride.backend.account.SupabaseAccounts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.linkride.backend.boarding.OtpNotificationService;
 import com.linkride.backend.college.College;
@@ -79,7 +81,8 @@ import static org.mockito.Mockito.when;
         "SUPABASE_URL=http://localhost:1",
         "SUPABASE_PUBLISHABLE_KEY=unused",
         "GOOGLE_MAPS_API_KEY=unused",
-        "MONGO_URI=mongodb://localhost:1/unused"
+        "MONGO_URI=mongodb://localhost:1/unused",
+        "linkride.privacy.hash-secret=e2e-secret"
 })
 class RideJourneyEndToEndTest {
 
@@ -109,6 +112,10 @@ class RideJourneyEndToEndTest {
     private JwtService jwtService;
     @MockitoBean
     private OtpNotificationService otpNotificationService;
+    @MockitoBean
+    private SupabaseAccounts supabaseAccounts;
+    @Autowired
+    private RestrictionHolds restrictionHolds;
 
     /** In these tests a user's bearer token is simply their user id. */
     @BeforeEach
@@ -298,6 +305,48 @@ class RideJourneyEndToEndTest {
     }
 
     /** Supabase serves public tables over its own REST API; row security keeps that API out. */
+    @Test
+    void accounts_aBlockedStudentLeaves_andTheBlockFollowsThem() {
+        when(supabaseAccounts.passwordIsCorrect(anyString(), anyString())).thenReturn(true);
+        String driver = newUser("Leaver", "9300000001");
+        String rider = newUser("Stayer", "9300000002");
+        String admin = newUser("Warden", "9300000003");
+        CollegeAdmin adminRow = new CollegeAdmin();
+        adminRow.setUserId(UUID.fromString(admin));
+        adminRow.setCollegeId(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow().getCollegeId());
+        adminRepository.save(adminRow);
+        String carId = ok(post(driver, "/api/v1/vehicles", Map.of(
+                "numberPlate", "KA09ZZ1111", "carMake", "Tata", "carModel", "Punch", "noOfSeats", 4)))
+                .get("carId").asText();
+        ok(post(admin, "/api/v1/admin/vehicles/" + carId + "/approve", null));
+        String rideId = ok(post(driver, "/api/v1/rides", Map.of(
+                "pickup", place("Home", 12.9232, 77.4652),
+                "destination", place("Campus", 12.9232, 77.50065),
+                "departureTime", OffsetDateTime.now().plusHours(5).toString(),
+                "offeredSeats", 3))).get("rideId").asText();
+        List<RoutePoint> route = rideRepository.findById(UUID.fromString(rideId)).orElseThrow()
+                .getRouteGeometry().points();
+        String bookingId = bookAndAccept(driver, rider, rideId, route.get(0), route.get(route.size() - 1));
+        ok(post(admin, "/api/v1/admin/students/" + driver + "/block", null));
+
+        ok(exchange(driver, HttpMethod.DELETE, "/api/v1/account", Map.of("password", "secret")));
+
+        verify(supabaseAccounts).deleteUser(UUID.fromString(driver));
+        assertThat(get(driver, "/api/v1/notifications").getStatusCode().value()).isEqualTo(401);
+        assertThat(status(rider, bookingId)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?::uuid", String.class, driver))
+                .isEqualTo("Deleted user");
+        User again = new User();
+        again.setCollege(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow());
+        again.setCollegeEmail("leaver@rvce.edu.in");
+        again.setPhoneNumber("9300000001");
+        restrictionHolds.apply(again);
+        assertThat(again.isBlocked()).isTrue();
+
+        ok(post(rider, "/api/v1/account/logout-all", null));
+        assertThat(get(rider, "/api/v1/notifications").getStatusCode().value()).isEqualTo(401);
+    }
+
     @Test
     void colleges_haveRowLevelSecurity() {
         assertThat(jdbc.queryForObject(

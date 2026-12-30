@@ -40,6 +40,20 @@ public class User {
     @JsonIgnore
     @Column(name = "blocked", nullable = false)
     private boolean blocked;
+    @JsonIgnore
+    @Column(name = "terms_version")
+    private String termsVersion;
+    @JsonIgnore
+    @Column(name = "terms_accepted_at")
+    private OffsetDateTime termsAcceptedAt;
+    /** Set when the student deletes the account; the row stays, without their details. */
+    @JsonIgnore
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
+    /** Tokens issued before this are refused. */
+    @JsonIgnore
+    @Column(name = "signed_out_before")
+    private OffsetDateTime signedOutBefore;
     @Column(name = "gender")
     private String gender;
     @Column(name = "rating")

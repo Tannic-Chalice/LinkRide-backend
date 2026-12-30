@@ -1,5 +1,6 @@
 package com.linkride.backend.safety;
 
+import com.linkride.backend.account.RestrictionHolds;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingService;
@@ -31,6 +32,7 @@ public class RestrictionService {
     private final BookingRepository bookingRepository;
     private final RideService rideService;
     private final BookingService bookingService;
+    private final RestrictionHolds holds;
 
     @Transactional
     public void suspend(UUID adminId, UUID studentId, OffsetDateTime until) {
@@ -57,11 +59,13 @@ public class RestrictionService {
         student.setBlocked(false);
         student.setSuspendedUntil(null);
         userRepository.saveAndFlush(student);
+        holds.release(student);
     }
 
     private User ownStudent(UUID adminId, UUID studentId) {
         UUID collegeId = adminAccess.collegeOf(adminId);
         return userRepository.findById(studentId)
+                .filter(u -> u.getDeletedAt() == null)
                 .filter(u -> u.getCollege() != null && collegeId.equals(u.getCollege().getCollegeId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Student not found"));
     }
@@ -70,7 +74,7 @@ public class RestrictionService {
      * Cancels the student's upcoming rides and bookings that depart before {@code before} (all of them
      * when null). The usual cancellation notices tell the other people.
      */
-    private void withdraw(UUID studentId, OffsetDateTime before) {
+    public void withdraw(UUID studentId, OffsetDateTime before) {
         List<UUID> rideIds = rideRepository.findByDriver_IdIn(List.of(studentId)).stream()
                 .filter(ride -> isUpcoming(ride, before))
                 .map(Ride::getRideId)

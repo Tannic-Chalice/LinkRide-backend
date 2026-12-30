@@ -14,6 +14,7 @@ public interface DashboardRepository extends Repository<CollegeAdmin, UUID> {
     @Query("""
             SELECT u.id FROM User u
             WHERE u.college.collegeId = :collegeId
+              AND u.deletedAt IS NULL
               AND u.id NOT IN (SELECT a.userId FROM CollegeAdmin a)
             """)
     List<UUID> studentIds(@Param("collegeId") UUID collegeId);

@@ -1,5 +1,8 @@
 package com.linkride.backend.config;
 
+import com.linkride.backend.account.AccountStatus;
+import io.jsonwebtoken.Claims;
+import java.util.UUID;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +37,7 @@ public class StompHandshakeInterceptor implements HandshakeInterceptor {
     public static final String PRINCIPAL_ATTRIBUTE = "principal";
 
     private final JwtService jwtService;
+    private final AccountStatus accountStatus;
 
     @Override
     public boolean beforeHandshake(
@@ -47,8 +51,10 @@ public class StompHandshakeInterceptor implements HandshakeInterceptor {
         }
 
         try {
-            String userId = jwtService.extractUserId(authHeader.substring(7));
-            if (userId == null) {
+            Claims claims = jwtService.validateAndExtractClaims(authHeader.substring(7));
+            String userId = claims.getSubject();
+            if (userId == null || !accountStatus.accepts(UUID.fromString(userId),
+                    claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant())) {
                 response.setStatusCode(HttpStatus.UNAUTHORIZED);
                 return false;
             }

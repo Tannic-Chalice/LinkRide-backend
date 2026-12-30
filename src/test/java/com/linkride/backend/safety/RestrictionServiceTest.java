@@ -48,6 +48,8 @@ class RestrictionServiceTest {
     private RideService rideService;
     @Mock
     private BookingService bookingService;
+    @Mock
+    private com.linkride.backend.account.RestrictionHolds holds;
     @InjectMocks
     private RestrictionService service;
 

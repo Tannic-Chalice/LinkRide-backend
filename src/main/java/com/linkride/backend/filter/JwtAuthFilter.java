@@ -1,5 +1,8 @@
 package com.linkride.backend.filter;
 
+import com.linkride.backend.account.AccountStatus;
+import java.time.Instant;
+import java.util.UUID;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linkride.backend.config.JwtService;
 import com.linkride.backend.dto.ErrorResponse;
@@ -50,6 +53,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final ObjectMapper objectMapper;
+    private final AccountStatus accountStatus;
 
     @Override
     protected void doFilterInternal(
@@ -72,6 +76,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             Claims claims = jwtService.validateAndExtractClaims(jwt);
             String userId = claims.getSubject(); // Supabase stores the user UUID in "sub"
 
+            if (userId != null && !accountStatus.accepts(UUID.fromString(userId), issuedAt(claims))) {
+                throw new JwtException("Account deleted or signed out");
+            }
+
             // Only set authentication if not already set by an earlier filter
             if (userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 // principal = userId string; credentials = null; authorities = empty (stateless app)
@@ -92,5 +100,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             ErrorResponseWriter.write(response, objectMapper, HttpStatus.UNAUTHORIZED.value(),
                     "UNAUTHENTICATED", "Invalid or expired token", request);
         }
+    }
+
+    private static Instant issuedAt(Claims claims) {
+        return claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant();
     }
 }

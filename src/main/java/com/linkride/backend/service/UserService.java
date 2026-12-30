@@ -1,5 +1,10 @@
 package com.linkride.backend.service;
 
+import com.linkride.backend.account.RestrictionHolds;
+import com.linkride.backend.account.StaleSignups;
+import com.linkride.backend.account.SupabaseAccounts;
+import java.time.OffsetDateTime;
+import lombok.extern.slf4j.Slf4j;
 import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeAccess;
 import com.linkride.backend.college.CollegeRepository;
@@ -22,6 +27,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
 import java.util.Map;
+@Slf4j
 @Service
 public class UserService {
 
@@ -36,9 +42,20 @@ public class UserService {
     private String supabasePublishableKey;
 
     // Spring Boot automatically injects the repository here
-    public UserService(UserRepository userRepository, CollegeRepository collegeRepository) {
+    private final SupabaseAccounts supabase;
+    private final RestrictionHolds holds;
+    private final StaleSignups staleSignups;
+
+    @Value("${linkride.terms.version:1}")
+    private String termsVersion;
+
+    public UserService(UserRepository userRepository, CollegeRepository collegeRepository,
+                       SupabaseAccounts supabase, RestrictionHolds holds, StaleSignups staleSignups) {
         this.userRepository = userRepository;
         this.collegeRepository = collegeRepository;
+        this.supabase = supabase;
+        this.holds = holds;
+        this.staleSignups = staleSignups;
         this.restTemplate = new RestTemplate();
     }
 
@@ -72,9 +89,15 @@ public class UserService {
             throw new IllegalArgumentException("Passwords do not match");
         }
 
+        if (!termsVersion.equals(request.getAcceptedTermsVersion())) {
+            throw new IllegalArgumentException("Accept the current terms and privacy notice (version " + termsVersion + ")");
+        }
+
         // Looked up first, so a refused signup never creates a Supabase account.
         College college = collegeRepository.findByEmailDomain(EmailDomains.of(request.getEmail()))
                 .orElseThrow(() -> new IllegalArgumentException("Sign up with your college email"));
+
+        staleSignups.clear(request.getEmail(), request.getPhone());
 
         // 1. Register with Supabase Auth API
         String url = supabaseUrl + "/auth/v1/signup";
@@ -133,9 +156,30 @@ public class UserService {
         user.setPhoneNumber(request.getPhone());
         user.setIsVerified(false);
         user.setCollege(college);
-        
-        User savedUser = userRepository.save(user);
+        user.setTermsVersion(termsVersion);
+        user.setTermsAcceptedAt(OffsetDateTime.now());
+        holds.apply(user);
+
+        // Supabase answers a repeat signup with the existing id; that login must survive a failure here.
+        boolean hadProfile = userRepository.existsById(user.getId());
+        User savedUser;
+        try {
+            savedUser = userRepository.saveAndFlush(user);
+        } catch (RuntimeException e) {
+            if (!hadProfile) {
+                removeLogin(user.getId());
+            }
+            throw e;
+        }
         return new AuthResponse(savedUser, accessToken, refreshToken, expiresIn);
+    }
+
+    private void removeLogin(UUID userId) {
+        try {
+            supabase.deleteUser(userId);
+        } catch (RuntimeException e) {
+            log.warn("Login {} was left without a profile: {}", userId, e.getMessage());
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.linkride.backend.config;
 
+import com.linkride.backend.account.AccountStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.ServerHttpRequest;
@@ -37,12 +38,13 @@ public class TrackingWebSocketConfig implements WebSocketMessageBrokerConfigurer
     private static final String OWN_QUEUE = "/user/queue/ride-progress";
 
     private final JwtService jwtService;
+    private final AccountStatus accountStatus;
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // No SockJS fallback -- §2 non-goals: no browser client to support, only native mobile.
         registry.addEndpoint("/ws/tracking")
-                .addInterceptors(new StompHandshakeInterceptor(jwtService))
+                .addInterceptors(new StompHandshakeInterceptor(jwtService, accountStatus))
                 .setHandshakeHandler(new PrincipalHandshakeHandler());
     }
 
