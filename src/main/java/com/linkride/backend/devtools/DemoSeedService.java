@@ -1,5 +1,7 @@
 package com.linkride.backend.devtools;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.boarding.BoardingQrResponse;
 import com.linkride.backend.boarding.BoardingService;
 import com.linkride.backend.boarding.BoardingTokenRepository;
@@ -96,6 +98,7 @@ public class DemoSeedService {
     private final DevToolsProperties properties;
 
     private final UserRepository userRepository;
+    private final CollegeRepository collegeRepository;
     private final VehicleRepository vehicleRepository;
     private final RideRepository rideRepository;
     private final BookingRepository bookingRepository;
@@ -177,6 +180,12 @@ public class DemoSeedService {
                 .build();
     }
 
+    /** Demo users keep their seed email domain (reset finds them by it) but belong to the first college. */
+    College demoCollege() {
+        return collegeRepository.findByEmailDomain("rvce.edu.in")
+                .orElseThrow(() -> new IllegalStateException("The RVCE college row is missing"));
+    }
+
     // ─── Part 1: drivers + vehicles ────────────────────────────────────────────
 
     private List<SeededDriver> createDrivers(String runTag, ThreadLocalRandom random) {
@@ -189,6 +198,7 @@ public class DemoSeedService {
             user.setCollegeEmail("driver%02d-%s@%s".formatted(i, runTag, properties.getSeedEmailDomain()));
             user.setPhoneNumber(SeedGeoData.randomPhoneNumber(random));
             user.setIsVerified(true);
+            user.setCollege(demoCollege());
             User saved = userService.createTestUser(user);
 
             SeedGeoData.Corridor corridor = SeedGeoData.randomCorridor(random);
@@ -306,6 +316,7 @@ public class DemoSeedService {
             user.setCollegeEmail("passenger%03d-%s@%s".formatted(i, runTag, properties.getSeedEmailDomain()));
             user.setPhoneNumber(SeedGeoData.randomPhoneNumber(random));
             user.setIsVerified(true);
+            user.setCollege(demoCollege());
             User saved = userService.createTestUser(user);
             passengerIdsOut.add(saved.getId());
 

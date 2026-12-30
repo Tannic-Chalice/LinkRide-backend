@@ -2,6 +2,7 @@ package com.linkride.backend.e2e;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.linkride.backend.boarding.OtpNotificationService;
+import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.config.JwtService;
 import com.linkride.backend.entity.User;
@@ -118,6 +119,7 @@ class RideJourneyEndToEndTest {
         String boardsMidway = newUser("Midway", "9100000003");
         String neverShows = newUser("Absent", "9100000004");
         String outsider = newUser("Outsider", "9100000005");
+        String otherCollege = newUserAt(secondCollege(), "Elsewhere", "9100000006");
         giveVerifiedCar(driver);
 
         OffsetDateTime departure = OffsetDateTime.now().plusMinutes(10);
@@ -140,6 +142,18 @@ class RideJourneyEndToEndTest {
                 "desiredDepartureTime", departure.toString(),
                 "passengerCount", 1)));
         assertThat(search.toString()).contains(rideId);
+
+        // The wall: the same trip, asked for by a student of another college.
+        assertThat(ok(post(otherCollege, "/api/v1/rides/search", Map.of(
+                "origin", place("Midway", midway.lat(), midway.lng()),
+                "destination", place("End", end.lat(), end.lng()),
+                "desiredDepartureTime", departure.toString(),
+                "passengerCount", 1))).toString()).doesNotContain(rideId);
+        assertThat(post(otherCollege, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 1,
+                "pickup", Map.of("latitude", midway.lat(), "longitude", midway.lng()),
+                "drop", Map.of("latitude", end.lat(), "longitude", end.lng())))
+                .getStatusCode().value()).isEqualTo(404);
 
         String earlyBooking = bookAndAccept(driver, boardsAtStart, rideId, start, end);
         String midwayBooking = bookAndAccept(driver, boardsMidway, rideId, midway, end);
@@ -221,13 +235,24 @@ class RideJourneyEndToEndTest {
         return fixes;
     }
 
+    private College secondCollege() {
+        College college = new College();
+        college.setName("Second College");
+        college.setEmailDomain("second.edu");
+        return collegeRepository.save(college);
+    }
+
     private String newUser(String name, String phone) {
+        return newUserAt(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow(), name, phone);
+    }
+
+    private String newUserAt(College college, String name, String phone) {
         User user = new User();
         user.setId(UUID.randomUUID());
         user.setFullName(name);
-        user.setCollegeEmail(name.toLowerCase() + "@rvce.edu.in");
+        user.setCollegeEmail(name.toLowerCase() + "@" + college.getEmailDomain());
         user.setPhoneNumber(phone);
-        user.setCollege(collegeRepository.findByEmailDomain("rvce.edu.in").orElseThrow());
+        user.setCollege(college);
         userRepository.save(user);
         return user.getId().toString();
     }
