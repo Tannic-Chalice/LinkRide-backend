@@ -26,6 +26,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -89,6 +90,8 @@ class RideJourneyEndToEndTest {
     private int port;
     @Autowired
     private TestRestTemplate rest;
+    @Autowired
+    private JdbcTemplate jdbc;
     @Autowired
     private UserRepository userRepository;
     @Autowired
@@ -171,6 +174,7 @@ class RideJourneyEndToEndTest {
 
         BlockingQueue<Map<?, ?>> riderMessages = listen(boardsMidway);
         BlockingQueue<Map<?, ?>> outsiderMessages = listen(outsider);
+        BlockingQueue<Map<?, ?>> snoopMessages = listen(otherCollege, "/queue/**");
         Thread.sleep(500); // let the subscriptions register before the first broadcast
 
         Instant firstFix = Instant.now().minusSeconds(110);
@@ -187,6 +191,7 @@ class RideJourneyEndToEndTest {
         assertThat(pushed.get("bookingId")).isEqualTo(midwayBooking);
         assertThat(pushed.get("eta")).isNotNull();
         assertThat(outsiderMessages.poll(2, TimeUnit.SECONDS)).isNull();
+        assertThat(snoopMessages).isEmpty();
 
         // Notifications are written asynchronously after the location request commits.
         Thread.sleep(2000);
@@ -211,6 +216,13 @@ class RideJourneyEndToEndTest {
         assertThat(get(driver, "/api/v1/rides/" + rideId + "/tracking").getStatusCode().value()).isEqualTo(404);
         assertThat(post(driver, "/api/v1/bookings/" + absentBooking + "/boarding/qr", null)
                 .getStatusCode().value()).isEqualTo(409);
+    }
+
+    /** Supabase serves public tables over its own REST API; row security keeps that API out. */
+    @Test
+    void colleges_haveRowLevelSecurity() {
+        assertThat(jdbc.queryForObject(
+                "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.colleges'::regclass", Boolean.class)).isTrue();
     }
 
     @Test
@@ -279,6 +291,10 @@ class RideJourneyEndToEndTest {
     }
 
     private BlockingQueue<Map<?, ?>> listen(String userId) throws Exception {
+        return listen(userId, "/user/queue/ride-progress");
+    }
+
+    private BlockingQueue<Map<?, ?>> listen(String userId, String destination) throws Exception {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
         client.setMessageConverter(new MappingJackson2MessageConverter());
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
@@ -288,7 +304,7 @@ class RideJourneyEndToEndTest {
                 }).get(10, TimeUnit.SECONDS);
 
         BlockingQueue<Map<?, ?>> messages = new LinkedBlockingQueue<>();
-        session.subscribe("/user/queue/ride-progress", new StompFrameHandler() {
+        session.subscribe(destination, new StompFrameHandler() {
             @Override
             public Type getPayloadType(StompHeaders stompHeaders) {
                 return Map.class;

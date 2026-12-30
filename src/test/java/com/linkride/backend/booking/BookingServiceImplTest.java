@@ -137,6 +137,18 @@ class BookingServiceImplTest {
         assertBookingRefused(HttpStatus.FORBIDDEN, "Your account is not linked to a college");
     }
 
+    @Test
+    void acceptBooking_passengerFromOutsideTheCollege_is409AndReservesNothing() {
+        Booking booking = pendingBooking();
+        passenger.setCollege(null);
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
+
     private BookingCreateRequest validRequest() {
         BookingCreateRequest request = new BookingCreateRequest();
         request.setSeatsRequested(2);

@@ -4,6 +4,8 @@ import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingServiceImpl;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.location.GeoPoint;
@@ -100,6 +102,11 @@ class NotificationEventIntegrationTest {
     private VehicleRepository vehicleRepository;
     @Autowired
     private NotificationRepository notificationRepository;
+    @Autowired
+    private CollegeRepository collegeRepository;
+
+    /** Driver and rider share a college, or the booking could not be accepted. */
+    private College college;
 
     @Autowired
     private BookingServiceImpl bookingService;
@@ -165,6 +172,13 @@ class NotificationEventIntegrationTest {
         user.setFullName("Test User");
         user.setCollegeEmail("user-" + UUID.randomUUID() + "@test.edu");
         user.setPhoneNumber(String.valueOf(System.nanoTime()));
+        if (college == null) {
+            College c = new College();
+            c.setName("Test College");
+            c.setEmailDomain(UUID.randomUUID() + ".edu");
+            college = collegeRepository.save(c);
+        }
+        user.setCollege(college);
         return userRepository.save(user);
     }
 

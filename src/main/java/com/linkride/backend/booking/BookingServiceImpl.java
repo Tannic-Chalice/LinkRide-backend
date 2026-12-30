@@ -194,6 +194,15 @@ public class BookingServiceImpl implements BookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer open for booking");
         }
 
+        // Requests made before colleges existed could otherwise be accepted across the wall,
+        // which would hand each side the other's phone number.
+        College driverCollege = ride.getDriver().getCollege();
+        College passengerCollege = booking.getPassenger().getCollege();
+        if (driverCollege == null || passengerCollege == null
+                || !driverCollege.getCollegeId().equals(passengerCollege.getCollegeId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This rider is not from your college");
+        }
+
         int rowsReserved = rideRepository.reserveSeats(ride.getRideId(), booking.getSeatsRequested());
         if (rowsReserved == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
