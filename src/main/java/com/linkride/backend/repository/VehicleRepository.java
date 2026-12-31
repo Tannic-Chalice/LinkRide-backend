@@ -1,7 +1,9 @@
 package com.linkride.backend.repository;
 
 import com.linkride.backend.entity.Vehicle;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,6 +17,11 @@ import java.util.UUID;
 @Repository
 public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
     List<Vehicle> findByOwnerId(UUID ownerId);
+
+    /** Locks the car, so two admins deciding at once take turns and the second sees the first's answer. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT v FROM Vehicle v WHERE v.carId = :carId")
+    Optional<Vehicle> findForDecision(@Param("carId") UUID carId);
 
     /**
      * Devtools only: bulk cleanup for {@code reset()} — deletes every vehicle owned by a seeded

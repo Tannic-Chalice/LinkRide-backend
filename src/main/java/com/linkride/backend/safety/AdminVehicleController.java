@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -27,13 +28,16 @@ public class AdminVehicleController {
     }
 
     @PostMapping("/{carId}/approve")
-    public VehicleResponseDTO approve(@PathVariable UUID carId, Authentication authentication) {
-        return approvals.approve(UUID.fromString(authentication.getName()), carId);
+    public VehicleResponseDTO approve(@PathVariable UUID carId,
+                                      @RequestParam(defaultValue = "false") boolean onlyIfPending,
+                                      Authentication authentication) {
+        return approvals.approve(UUID.fromString(authentication.getName()), carId, onlyIfPending);
     }
 
     @PostMapping("/{carId}/reject")
     public VehicleResponseDTO reject(@PathVariable UUID carId, @Valid @RequestBody RejectRequest request,
+                                     @RequestParam(defaultValue = "false") boolean onlyIfPending,
                                      Authentication authentication) {
-        return approvals.reject(UUID.fromString(authentication.getName()), carId, request.reason());
+        return approvals.reject(UUID.fromString(authentication.getName()), carId, request.reason(), onlyIfPending);
     }
 }
