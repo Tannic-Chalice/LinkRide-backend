@@ -1,5 +1,12 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.location.GeoPoint;
+import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.location.GeoPoints;
+import com.linkride.backend.route.geometry.NearestPointOnRoute;
+import com.linkride.backend.route.geometry.RouteEtaCalculator;
+import com.linkride.backend.route.geometry.RouteGeometry;
+import com.linkride.backend.vehicle.VehicleResponseDTO;
 import com.linkride.backend.ride.Ride;
 import lombok.Builder;
 import lombok.Data;
@@ -41,11 +48,31 @@ public class BookingResponse {
     /** Only for the ride's driver, on a request still waiting for their answer. */
     private RiderRecord riderRecord;
 
+    private String passengerName;
+    private BigDecimal passengerRating;
+    /** How far the pickup is from the driver's route. */
+    private Integer pickupOffRouteMeters;
+    /** When the driver should reach the pickup. */
+    private OffsetDateTime pickupTime;
+    private OffsetDateTime riderPaidAt;
+    private OffsetDateTime paymentReceivedAt;
+
     public static BookingResponse from(Booking booking) {
         // Phone numbers are shared only while the two still have a ride to coordinate.
         boolean active = booking.getStatus() == BookingStatus.ACCEPTED || booking.getStatus() == BookingStatus.CHECKED_IN;
 
+        RouteGeometry geometry = booking.getRide().getRouteGeometry();
+        NearestPointOnRoute pickup = geometry == null ? null
+                : geometry.nearestPoint(booking.getPickupLat(), booking.getPickupLng());
+
         return BookingResponse.builder()
+                .passengerName(booking.getPassenger().getFullName())
+                .passengerRating(booking.getPassenger().getAverageRating())
+                .pickupOffRouteMeters(pickup == null ? null : (int) Math.round(pickup.distanceMeters()))
+                .pickupTime(pickup == null || booking.getRide().getDepartureTime() == null ? booking.getRide().getDepartureTime() : RouteEtaCalculator.etaAt(
+                        booking.getRide().getDepartureTime(), geometry, pickup.cumulativeDistanceMeters()))
+                .riderPaidAt(booking.getRiderPaidAt())
+                .paymentReceivedAt(booking.getPaymentReceivedAt())
                 .bookingId(booking.getBookingId())
                 .rideId(booking.getRide().getRideId())
                 .passengerId(booking.getPassenger().getId())
@@ -78,6 +105,16 @@ public class BookingResponse {
                 .destinationName(ride.getDestination().getName())
                 .departureTime(ride.getDepartureTime())
                 .status(ride.getStatus())
+                .driverRating(ride.getDriver().getAverageRating())
+                .pickup(place(ride.getPickup()))
+                .destination(place(ride.getDestination()))
+                .routePolyline(ride.getRoutePolyline())
+                .estimatedDurationSeconds(ride.getEstimatedDurationSeconds())
+                .vehicle(ride.getVehicle() == null ? null : VehicleResponseDTO.from(ride.getVehicle()))
                 .build();
+    }
+
+    private static GeoPointDto place(GeoPoint point) {
+        return point == null || point.getPoint() == null ? null : GeoPoints.toDto(point);
     }
 }

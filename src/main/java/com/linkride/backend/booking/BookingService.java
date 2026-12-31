@@ -28,4 +28,13 @@ public interface BookingService {
      * seat-wise if it was still {@code PENDING}.
      */
     BookingResponse cancelBooking(UUID requesterId, UUID bookingId);
+
+    /** Every booking on every ride this person offers. */
+    List<BookingResponse> listReceivedBookings(UUID driverId);
+
+    BookingResponse markPaid(UUID passengerId, UUID bookingId);
+
+    BookingResponse markPaymentReceived(UUID driverId, UUID bookingId);
+
+    void rate(UUID raterId, UUID bookingId, RatingRequest rating);
 }

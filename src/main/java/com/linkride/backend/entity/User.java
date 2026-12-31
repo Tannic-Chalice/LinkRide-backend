@@ -1,5 +1,6 @@
 package com.linkride.backend.entity;
 
+import org.hibernate.annotations.Formula;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.linkride.backend.college.College;
 import jakarta.persistence.*;
@@ -66,6 +67,10 @@ public class User {
     private String gender;
     @Column(name = "rating")
     private BigDecimal rating = new BigDecimal("5.0");
+    /** Stars others gave this person, or null before the first. */
+    @JsonIgnore
+    @Formula("(SELECT ROUND(AVG(r.stars), 1) FROM ratings r WHERE r.ratee_id = id)")
+    private BigDecimal averageRating;
     @Column(name = "is_verified")
     private Boolean isVerified = false;
     @CreationTimestamp

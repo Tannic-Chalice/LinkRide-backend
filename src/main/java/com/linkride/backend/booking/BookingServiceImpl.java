@@ -35,6 +35,7 @@ public class BookingServiceImpl implements BookingService {
     private final RideRepository rideRepository;
     private final UserRepository userRepository;
     private final ReportRepository reportRepository;
+    private final RatingRepository ratingRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -151,6 +152,73 @@ public class BookingServiceImpl implements BookingService {
                 : bookingRepository.findByPassenger_Id(passengerId);
 
         return bookings.stream().map(BookingResponse::from).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listReceivedBookings(UUID driverId) {
+        return bookingRepository.findByRide_Driver_Id(driverId).stream().map(BookingResponse::from).toList();
+    }
+
+    @Override
+    @Transactional
+    public BookingResponse markPaid(UUID passengerId, UUID bookingId) {
+        Booking booking = ridden(bookingId);
+        if (!booking.getPassenger().getId().equals(passengerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the rider can say they paid");
+        }
+        if (booking.getRiderPaidAt() == null) {
+            booking.setRiderPaidAt(OffsetDateTime.now());
+        }
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    @Transactional
+    public BookingResponse markPaymentReceived(UUID driverId, UUID bookingId) {
+        Booking booking = ridden(bookingId);
+        if (!booking.getRide().getDriver().getId().equals(driverId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
+        }
+        if (booking.getPaymentReceivedAt() == null) {
+            booking.setPaymentReceivedAt(OffsetDateTime.now());
+        }
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    @Transactional
+    public void rate(UUID raterId, UUID bookingId, RatingRequest request) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        UUID passengerId = booking.getPassenger().getId();
+        UUID driverId = booking.getRide().getDriver().getId();
+        if (!raterId.equals(passengerId) && !raterId.equals(driverId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found");
+        }
+        if (booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You can rate once the ride is finished");
+        }
+        if (ratingRepository.existsByBookingIdAndRaterId(bookingId, raterId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already rated this ride");
+        }
+        Rating rating = new Rating();
+        rating.setBookingId(bookingId);
+        rating.setRaterId(raterId);
+        rating.setRateeId(raterId.equals(passengerId) ? driverId : passengerId);
+        rating.setStars(request.stars());
+        rating.setTags(request.tags() == null ? null : String.join(", ", request.tags()));
+        ratingRepository.save(rating);
+    }
+
+    /** A booking whose rider got in: the only kind that can be paid for. */
+    private Booking ridden(UUID bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (booking.getStatus() != BookingStatus.CHECKED_IN && booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is nothing to pay for this ride yet");
+        }
+        return booking;
     }
 
     @Override

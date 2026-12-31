@@ -1,5 +1,8 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.vehicle.VehicleResponseDTO;
+import java.math.BigDecimal;
 import com.linkride.backend.ride.RideStatus;
 import lombok.Builder;
 import lombok.Data;
@@ -24,4 +27,10 @@ public class BookingRideSummaryDto {
     private String destinationName;
     private OffsetDateTime departureTime;
     private RideStatus status;
+    private BigDecimal driverRating;
+    private GeoPointDto pickup;
+    private GeoPointDto destination;
+    private String routePolyline;
+    private Integer estimatedDurationSeconds;
+    private VehicleResponseDTO vehicle;
 }

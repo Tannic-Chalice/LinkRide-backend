@@ -55,7 +55,8 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
     public List<Ride> generateCandidates(PassengerSearchContext context) {
         TripSearchRequest request = context.getRequest();
         OffsetDateTime desiredDeparture = request.getDesiredDepartureTime();
-        int windowMinutes = matchingProperties.getDepartureWindowMinutes();
+        int windowMinutes = Math.max(matchingProperties.getDepartureWindowMinutes(),
+                request.getTimeToleranceMinutes() == null ? 0 : request.getTimeToleranceMinutes());
 
         User passenger = userRepository.findById(context.getPassengerId())
                 .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));

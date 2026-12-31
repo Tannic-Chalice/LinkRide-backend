@@ -62,6 +62,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/auth/**").permitAll()      // Login & Signup: open
                 .requestMatchers("/api/v1/users/test").permitAll()  // Legacy test endpoint: open
                 .requestMatchers("/api/v1/test").permitAll()        // Liveness check: open (Phase 5 §10 gap fix)
+                // Asked for by the signup screen, before there is a token.
+                .requestMatchers(HttpMethod.GET, "/api/v1/college").permitAll()
                 // A trip link is read by someone without an account; the unguessable token is the permission.
                 .requestMatchers(HttpMethod.GET, "/api/v1/trip-links/*").permitAll()
                 // A removed student has no working token; their password is the permission.

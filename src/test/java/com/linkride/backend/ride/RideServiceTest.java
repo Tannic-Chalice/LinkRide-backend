@@ -136,7 +136,7 @@ class RideServiceTest {
         request.setDestination(geoPoint(13.05, 77.65));
 
         assertThatThrownBy(() -> rideService.createRide(driverId, request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(com.linkride.backend.exception.BusinessRuleViolationException.class)
                 .hasMessage("Rides must start or end at campus");
         verify(routeProvider, never()).computeRoute(any(), any(), any());
     }

@@ -1,5 +1,7 @@
 package com.linkride.backend.service;
 
+import com.linkride.backend.exception.BusinessRuleViolationException;
+import org.springframework.web.client.HttpClientErrorException;
 import com.linkride.backend.account.RestrictionHolds;
 import com.linkride.backend.account.StaleSignups;
 import com.linkride.backend.account.SupabaseAccounts;
@@ -220,6 +222,11 @@ public class UserService {
         ResponseEntity<JsonNode> response;
         try {
             response = restTemplate.postForEntity(url, entity, JsonNode.class);
+        } catch (HttpClientErrorException e) {
+            if (e.getResponseBodyAsString().contains("email_not_confirmed")) {
+                throw new BusinessRuleViolationException("EMAIL_NOT_CONFIRMED", "Confirm your email first");
+            }
+            throw new IllegalArgumentException("Invalid email or password");
         } catch (Exception e) {
             // Client-fault: wrong credentials (or Supabase rejected the request) -- IllegalArgumentException
             // maps to 400 VALIDATION_ERROR via GlobalExceptionHandler, matching this method's existing
@@ -227,7 +234,20 @@ public class UserService {
             throw new IllegalArgumentException("Invalid email or password");
         }
 
-        JsonNode responseBody = response.getBody();
+        return sessionFor(response.getBody());
+    }
+
+    /** A new access token. Every refusal is 401, so the app sends the person back to log in. */
+    public AuthResponse refreshLogin(String refreshToken) {
+        JsonNode session = supabase.refresh(refreshToken);
+        try {
+            return sessionFor(session);
+        } catch (IllegalArgumentException | ResponseStatusException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Log in again");
+        }
+    }
+
+    private AuthResponse sessionFor(JsonNode responseBody) {
         if (responseBody == null || !responseBody.has("access_token")) {
              throw new IllegalArgumentException("Unexpected response from Supabase login");
         }

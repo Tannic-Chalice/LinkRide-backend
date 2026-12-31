@@ -1,5 +1,16 @@
 package com.linkride.backend.discovery;
 
+import com.linkride.backend.booking.FareCalculator;
+import com.linkride.backend.booking.FareSettings;
+import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.ride.Ride;
+import com.linkride.backend.route.geometry.GeoMath;
+import com.linkride.backend.route.geometry.NearestPointOnRoute;
+import com.linkride.backend.route.geometry.RouteEtaCalculator;
+import com.linkride.backend.route.geometry.RouteGeometry;
+import com.linkride.backend.vehicle.VehicleResponseDTO;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import com.linkride.backend.discovery.ranking.RankedMatchCandidate;
 import com.linkride.backend.discovery.scoring.ScoredMatchCandidate;
 import lombok.Builder;
@@ -35,9 +46,41 @@ public class RideMatchDto {
     private double score;
     private boolean paretoOptimal;
 
-    public static RideMatchDto from(RankedMatchCandidate ranked) {
+    // What the app shows on a ride card.
+    private String driverName;
+    private BigDecimal driverRating;
+    private VehicleResponseDTO vehicle;
+    private String originName;
+    private String destinationName;
+    private OffsetDateTime departureTime;
+    private OffsetDateTime pickupTime;
+    private OffsetDateTime dropTime;
+    private Integer availableSeats;
+    private Integer walkToPickupMeters;
+    private Integer walkFromDropMeters;
+    private BigDecimal fareEstimate;
+
+    public static RideMatchDto from(RankedMatchCandidate ranked, TripSearchRequest request) {
         ScoredMatchCandidate scored = ranked.scored();
+        Ride ride = scored.match().ride();
+        NearestPointOnRoute pickup = scored.match().pickup();
+        NearestPointOnRoute drop = scored.match().drop();
+        RouteGeometry geometry = ride.getRouteGeometry();
         return RideMatchDto.builder()
+                .driverName(ride.getDriver().getFullName())
+                .driverRating(ride.getDriver().getAverageRating())
+                .vehicle(ride.getVehicle() == null ? null : VehicleResponseDTO.from(ride.getVehicle()))
+                .originName(ride.getPickup().getName())
+                .destinationName(ride.getDestination().getName())
+                .departureTime(ride.getDepartureTime())
+                .pickupTime(RouteEtaCalculator.etaAt(ride.getDepartureTime(), geometry, pickup.cumulativeDistanceMeters()))
+                .dropTime(RouteEtaCalculator.etaAt(ride.getDepartureTime(), geometry, drop.cumulativeDistanceMeters()))
+                .availableSeats(ride.getAvailableSeats())
+                .walkToPickupMeters(walk(request.getOrigin(), pickup))
+                .walkFromDropMeters(walk(request.getDestination(), drop))
+                .fareEstimate(FareCalculator.estimate(geometry,
+                        pickup.cumulativeDistanceMeters(), drop.cumulativeDistanceMeters(),
+                        request.getPassengerCount(), FareSettings.driverCostPerKm(ride.getDriver())))
                 .rideId(scored.match().ride().getRideId())
                 .pickup(new LatLngDto(scored.match().pickup().lat(), scored.match().pickup().lng()))
                 .drop(new LatLngDto(scored.match().drop().lat(), scored.match().drop().lng()))
@@ -50,5 +93,9 @@ public class RideMatchDto {
                 .score(scored.score().compositeScore())
                 .paretoOptimal(ranked.paretoOptimal())
                 .build();
+    }
+
+    private static int walk(GeoPointDto from, NearestPointOnRoute to) {
+        return (int) Math.round(GeoMath.haversineMeters(from.getLatitude(), from.getLongitude(), to.lat(), to.lng()));
     }
 }

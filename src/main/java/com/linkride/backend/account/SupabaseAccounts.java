@@ -86,6 +86,28 @@ public class SupabaseAccounts {
         }
     }
 
+    /** A new session for a refresh token, or 401 when Supabase will not give one. */
+    public JsonNode refresh(String refreshToken) {
+        try {
+            return restTemplate.postForEntity(url + "/auth/v1/token?grant_type=refresh_token",
+                    new HttpEntity<>(Map.of("refresh_token", refreshToken), headers(publishableKey, null)),
+                    JsonNode.class).getBody();
+        } catch (HttpClientErrorException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Log in again");
+        }
+    }
+
+    /** Never says whether the email has an account, so failures are only logged. */
+    public void resendConfirmation(String email) {
+        try {
+            restTemplate.postForEntity(url + "/auth/v1/resend",
+                    new HttpEntity<>(Map.of("type", "signup", "email", email), headers(publishableKey, null)),
+                    JsonNode.class);
+        } catch (RestClientException e) {
+            log.warn("Confirmation email was not sent again: {}", e.getMessage());
+        }
+    }
+
     /** Removes the login. One that is already gone counts as removed. */
     public void deleteUser(UUID userId) {
         if (serviceRoleKey.isBlank()) {

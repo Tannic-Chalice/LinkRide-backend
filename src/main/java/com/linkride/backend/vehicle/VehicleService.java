@@ -1,5 +1,7 @@
 package com.linkride.backend.vehicle;
 
+import java.util.Comparator;
+import java.util.List;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.repository.UserRepository;
@@ -63,8 +65,34 @@ public class VehicleService {
 
         // 3. Build and persist the Vehicle entity
         Vehicle vehicle = resubmission ? existing : new Vehicle();
-        vehicle.setRejectionReason(null);
         vehicle.setOwner(owner);
+        return save(vehicle, normalizedPlate, request);
+    }
+
+    @Transactional(readOnly = true)
+    public List<VehicleResponseDTO> mine(UUID ownerId) {
+        return vehicleRepository.findByOwnerId(ownerId).stream()
+                .sorted(Comparator.comparing(Vehicle::getCreatedAt).reversed())
+                .map(VehicleResponseDTO::from)
+                .toList();
+    }
+
+    /** Any change goes back to the college admin for approval. */
+    @Transactional
+    public VehicleResponseDTO update(UUID ownerId, UUID carId, VehicleRequestDTO request) {
+        Vehicle vehicle = vehicleRepository.findById(carId)
+                .filter(car -> car.getOwner().getId().equals(ownerId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+        String plate = request.getNumberPlate().trim().toUpperCase();
+        if (vehicleRepository.findByNumberPlate(plate).filter(other -> !other.getCarId().equals(carId)).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A vehicle with number plate '" + plate + "' is already registered.");
+        }
+        return save(vehicle, plate, request);
+    }
+
+    private VehicleResponseDTO save(Vehicle vehicle, String normalizedPlate, VehicleRequestDTO request) {
+        vehicle.setRejectionReason(null);
         vehicle.setNumberPlate(normalizedPlate);
         vehicle.setCarMake(request.getCarMake().trim());
         vehicle.setCarModel(request.getCarModel().trim());

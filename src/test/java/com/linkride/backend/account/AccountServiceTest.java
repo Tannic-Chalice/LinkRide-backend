@@ -45,6 +45,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AccountServiceTest {
 
+    @Mock private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Mock private UserRepository userRepository;
     @Mock private SupabaseAccounts supabase;
     @Mock private RideRepository rideRepository;
