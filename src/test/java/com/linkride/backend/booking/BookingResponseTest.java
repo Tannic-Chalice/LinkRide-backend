@@ -22,6 +22,7 @@ class BookingResponseTest {
         driver.setPhoneNumber("9000000001");
         User passenger = new User();
         passenger.setId(UUID.randomUUID());
+        passenger.setFullName("Priya");
         passenger.setPhoneNumber("9000000002");
 
         Ride ride = new Ride();
@@ -49,6 +50,11 @@ class BookingResponseTest {
     @Test
     void from_includesFareEstimate() {
         assertThat(BookingResponse.from(booking(BookingStatus.PENDING)).getFareEstimate()).isEqualByComparingTo("40");
+    }
+
+    @Test
+    void from_includesPassengerName() {
+        assertThat(BookingResponse.from(booking(BookingStatus.PENDING)).getPassengerName()).isEqualTo("Priya");
     }
 
     @Test

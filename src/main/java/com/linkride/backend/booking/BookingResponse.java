@@ -16,6 +16,7 @@ public class BookingResponse {
     private UUID rideId;
     private UUID passengerId;
     /** Only set while the booking is ACCEPTED or CHECKED_IN. */
+    private String passengerName;
     private String passengerPhone;
     private Integer seatsRequested;
 
@@ -37,6 +38,7 @@ public class BookingResponse {
 
     /** Whole rupees for this rider's stretch, or null when the ride has no route. Display only. */
     private BigDecimal fareEstimate;
+    private BigDecimal passengerRating;
     private String cancelReason;
     private OffsetDateTime riderPaidAt;
     private OffsetDateTime paymentReceivedAt;
@@ -46,12 +48,14 @@ public class BookingResponse {
         boolean active = booking.getStatus() == BookingStatus.ACCEPTED || booking.getStatus() == BookingStatus.CHECKED_IN;
 
         return BookingResponse.builder()
+                .passengerRating(booking.getPassenger().getRating())
                 .cancelReason(booking.getCancelReason())
                 .riderPaidAt(booking.getRiderPaidAt())
                 .paymentReceivedAt(booking.getPaymentReceivedAt())
                 .bookingId(booking.getBookingId())
                 .rideId(booking.getRide().getRideId())
                 .passengerId(booking.getPassenger().getId())
+                .passengerName(booking.getPassenger().getFullName())
                 .passengerPhone(active ? booking.getPassenger().getPhoneNumber() : null)
                 .seatsRequested(booking.getSeatsRequested())
                 .pickupLat(booking.getPickupLat())
