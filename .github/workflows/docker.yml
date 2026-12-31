@@ -2,7 +2,7 @@ name: Docker
 
 on:
   push:
-    branches: [deployment]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -60,3 +60,20 @@ jobs:
             docker tag linkride-backend:ci "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
+
+  deploy:
+    name: Deploy to Render
+    needs: push
+    # A manual run from another branch must not reach the live service
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the Render deploy hook
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$DEPLOY_HOOK" ]; then
+            echo "::error::Add the RENDER_DEPLOY_HOOK_URL repository secret, then re-run this job."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error -X POST "$DEPLOY_HOOK"
