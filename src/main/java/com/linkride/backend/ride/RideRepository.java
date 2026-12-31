@@ -18,6 +18,8 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     /** Devtools only: every ride created by any of these drivers, for {@code reset()} to enumerate before deleting. */
     List<Ride> findByDriver_IdOrderByDepartureTimeDesc(UUID driverId);
 
+    long countByDriver_IdAndStatus(UUID driverId, RideStatus status);
+
     List<Ride> findByDriver_IdIn(Collection<UUID> driverIds);
 
     /**
