@@ -1,0 +1,7 @@
+# Send only what the build needs, so no secret can end up in the image
+*
+!pom.xml
+!src
+src/test
+**/.env
+**/serviceAccountKey.json
