@@ -1,5 +1,7 @@
 package com.linkride.backend.controller;
 
+import com.linkride.backend.exception.BusinessRuleViolationException;
+import com.linkride.backend.college.CollegeProperties;
 import com.linkride.backend.dto.AuthResponse;
 import com.linkride.backend.dto.LoginRequest;
 import com.linkride.backend.dto.SignupRequest;
@@ -16,13 +18,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final UserService userService;
+    private final CollegeProperties college;
 
-    public AuthController(UserService userService) {
+    public AuthController(UserService userService, CollegeProperties college) {
         this.userService = userService;
+        this.college = college;
     }
 
     @PostMapping("/signup")
     public ResponseEntity<AuthResponse> signup(@Valid @RequestBody SignupRequest request) {
+        String domain = college.getEmailDomain();
+        if (!domain.isBlank() && !request.getEmail().trim().toLowerCase().endsWith("@" + domain.toLowerCase())) {
+            throw new BusinessRuleViolationException("COLLEGE_EMAIL_REQUIRED", "Use your @" + domain + " email.");
+        }
         AuthResponse response = userService.registerUser(request);
         return ResponseEntity.ok(response);
     }
