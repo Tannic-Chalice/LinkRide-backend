@@ -1,5 +1,6 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.report.ReportRepository;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.notification.NotificationCategory;
 import com.linkride.backend.notification.NotificationEvent;
@@ -31,6 +32,7 @@ public class BookingServiceImpl implements BookingService {
     private final RideRepository rideRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ReportRepository reportRepository;
 
     /**
      * Creates a PENDING booking request. Business rules enforced:
@@ -57,6 +59,10 @@ public class BookingServiceImpl implements BookingService {
 
         if (ride.getDriver().getId().equals(passengerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot request to join your own ride");
+        }
+
+        if (reportRepository.findPeopleKeptApartFrom(passengerId).contains(ride.getDriver().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot join this ride");
         }
 
         if (ride.getStatus() != RideStatus.SCHEDULED) {

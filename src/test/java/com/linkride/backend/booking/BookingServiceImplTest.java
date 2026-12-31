@@ -1,5 +1,6 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.report.ReportRepository;
 import com.linkride.backend.discovery.LatLngDto;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
@@ -53,9 +54,12 @@ class BookingServiceImplTest {
     private User passenger;
     private Ride ride;
 
+    @Mock
+    private ReportRepository reportRepository;
+
     @BeforeEach
     void setUp() {
-        bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, eventPublisher);
+        bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, eventPublisher, reportRepository);
 
         driverId = UUID.randomUUID();
         passengerId = UUID.randomUUID();
@@ -575,5 +579,17 @@ class BookingServiceImplTest {
         assertThatThrownBy(() -> bookingService.cancelBooking(passengerId, booking.getBookingId()))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("already updated by another request");
+    }
+
+    @Test
+    void requestBooking_afterAReportBetweenTheTwo_isForbidden() {
+        Booking booking = pendingBooking();
+        lenient().when(userRepository.findById(passengerId)).thenReturn(Optional.of(booking.getPassenger()));
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(booking.getRide()));
+        when(reportRepository.findPeopleKeptApartFrom(passengerId)).thenReturn(java.util.Set.of(driverId));
+
+        assertThatThrownBy(() -> bookingService.requestBooking(passengerId, rideId, validRequest()))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
+        verify(bookingRepository, never()).saveAndFlush(any());
     }
 }
