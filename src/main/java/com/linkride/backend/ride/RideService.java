@@ -25,7 +25,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -120,6 +122,23 @@ public class RideService {
         }
 
         return RideResponse.from(savedRide, savedWaypoints);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RideResponse> listMyRides(UUID driverId) {
+        List<Ride> rides = rideRepository.findByDriver_IdOrderByDepartureTimeDesc(driverId);
+        if (rides.isEmpty()) {
+            return List.of();
+        }
+
+        // One query for every ride's waypoints, rather than one per ride.
+        Map<UUID, List<RideWaypoint>> waypointsByRide = rideWaypointRepository
+                .findByRide_RideIdInOrderBySequenceAsc(rides.stream().map(Ride::getRideId).toList()).stream()
+                .collect(Collectors.groupingBy(waypoint -> waypoint.getRide().getRideId()));
+
+        return rides.stream()
+                .map(ride -> RideResponse.from(ride, waypointsByRide.getOrDefault(ride.getRideId(), List.of())))
+                .toList();
     }
 
     private boolean isSameLocation(GeoPointDto a, GeoPointDto b) {

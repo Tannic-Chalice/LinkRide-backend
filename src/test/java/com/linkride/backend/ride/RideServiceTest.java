@@ -129,6 +129,35 @@ class RideServiceTest {
     }
 
     @Test
+    void listMyRides_givesEachRideItsOwnWaypoints() {
+        Ride other = new Ride();
+        other.setRideId(UUID.randomUUID());
+        other.setDriver(driver);
+        other.setVehicle(vehicle);
+        other.setPickup(ride.getPickup());
+        other.setDestination(ride.getDestination());
+        RideWaypoint waypoint = new RideWaypoint();
+        waypoint.setRide(ride);
+        waypoint.setLocation(geoPointEntity(13.0, 77.6));
+        when(rideRepository.findByDriver_IdOrderByDepartureTimeDesc(driverId)).thenReturn(List.of(other, ride));
+        when(rideWaypointRepository.findByRide_RideIdInOrderBySequenceAsc(List.of(other.getRideId(), rideId)))
+                .thenReturn(List.of(waypoint));
+
+        List<RideResponse> rides = rideService.listMyRides(driverId);
+
+        assertThat(rides).extracting(RideResponse::getRideId).containsExactly(other.getRideId(), rideId);
+        assertThat(rides.get(0).getWaypoints()).isEmpty();
+        assertThat(rides.get(1).getWaypoints()).hasSize(1);
+    }
+
+    @Test
+    void listMyRides_noRides_returnsEmptyList() {
+        when(rideRepository.findByDriver_IdOrderByDepartureTimeDesc(driverId)).thenReturn(List.of());
+
+        assertThat(rideService.listMyRides(driverId)).isEmpty();
+    }
+
+    @Test
     void createRide_happyPath_setsBackendControlledFieldsFromVehicleAndRequest() {
         when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
                 .thenReturn(Optional.of(vehicle));
