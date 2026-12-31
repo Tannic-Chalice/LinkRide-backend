@@ -1,5 +1,7 @@
 package com.linkride.backend.vehicle;
 
+import java.util.List;
+import java.util.Comparator;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.repository.UserRepository;
@@ -72,5 +74,15 @@ public class VehicleService {
 
         // 4. Map to response DTO (assetUrl is computed inside VehicleResponseDTO.from())
         return VehicleResponseDTO.from(saved);
+    }
+
+    /** The owner's cars in use, newest first. */
+    @Transactional(readOnly = true)
+    public List<VehicleResponseDTO> listMyVehicles(UUID ownerId) {
+        return vehicleRepository.findByOwnerId(ownerId).stream()
+                .filter(vehicle -> Boolean.TRUE.equals(vehicle.getIsActive()))
+                .sorted(Comparator.comparing(Vehicle::getCreatedAt).reversed())
+                .map(VehicleResponseDTO::from)
+                .toList();
     }
 }

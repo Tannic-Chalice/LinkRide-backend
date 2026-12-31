@@ -1,5 +1,9 @@
 package com.linkride.backend.vehicle;
 
+import java.util.UUID;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.security.core.Authentication;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -28,5 +32,10 @@ public class VehicleController {
 
         VehicleResponseDTO response = vehicleService.registerVehicle(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/mine")
+    public List<VehicleResponseDTO> listMyVehicles(Authentication authentication) {
+        return vehicleService.listMyVehicles(UUID.fromString(authentication.getName()));
     }
 }
