@@ -14,6 +14,9 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.net.URLEncoder;
+import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
 
@@ -48,9 +51,12 @@ public class SupabaseAccounts {
     }
 
     /** Never says whether the email has an account, so failures are only logged. */
-    public void sendPasswordReset(String email) {
+    public void sendPasswordReset(String email, String resetPage) {
+        // The page the emailed link opens. Supabase only honours addresses on its Redirect URLs list.
+        URI recover = URI.create(url + "/auth/v1/recover?redirect_to="
+                + URLEncoder.encode(resetPage, StandardCharsets.UTF_8));
         try {
-            restTemplate.postForEntity(url + "/auth/v1/recover",
+            restTemplate.postForEntity(recover,
                     new HttpEntity<>(Map.of("email", email), headers(publishableKey, null)), JsonNode.class);
         } catch (RestClientException e) {
             log.warn("Password reset email was not sent: {}", e.getMessage());
@@ -86,12 +92,14 @@ public class SupabaseAccounts {
         }
     }
 
-    /** A new session for a refresh token, or 401 when Supabase will not give one. */
+    /** A new session for a refresh token, 401 when Supabase refuses it, 429 when it is only busy. */
     public JsonNode refresh(String refreshToken) {
         try {
             return restTemplate.postForEntity(url + "/auth/v1/token?grant_type=refresh_token",
                     new HttpEntity<>(Map.of("refresh_token", refreshToken), headers(publishableKey, null)),
                     JsonNode.class).getBody();
+        } catch (HttpClientErrorException.TooManyRequests e) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many tries. Wait a minute.");
         } catch (HttpClientErrorException e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Log in again");
         }
