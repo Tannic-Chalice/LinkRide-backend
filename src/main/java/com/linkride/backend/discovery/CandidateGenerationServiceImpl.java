@@ -1,5 +1,8 @@
 package com.linkride.backend.discovery;
 
+import java.util.UUID;
+import java.util.Set;
+import com.linkride.backend.report.ReportRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
@@ -37,6 +40,7 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
 
     private final RideRepository rideRepository;
     private final MatchingProperties matchingProperties;
+    private final ReportRepository reportRepository;
 
     @Override
     public List<Ride> generateCandidates(PassengerSearchContext context) {
@@ -44,12 +48,16 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
         OffsetDateTime desiredDeparture = request.getDesiredDepartureTime();
         int windowMinutes = matchingProperties.getDepartureWindowMinutes();
 
-        return rideRepository.findCandidatesForSearch(
+        List<Ride> rides = rideRepository.findCandidatesForSearch(
                 request.getPassengerCount(),
                 RouteGenerationState.READY,
                 RideStatus.SCHEDULED,
                 desiredDeparture.minusMinutes(windowMinutes),
                 desiredDeparture.plusMinutes(windowMinutes),
                 context.getPassengerId());
+        Set<UUID> keptApart = reportRepository.findPeopleKeptApartFrom(context.getPassengerId());
+        return rides.stream()
+                .filter(ride -> keptApart.isEmpty() || !keptApart.contains(ride.getDriver().getId()))
+                .toList();
     }
 }

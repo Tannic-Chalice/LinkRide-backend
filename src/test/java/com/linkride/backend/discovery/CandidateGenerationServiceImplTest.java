@@ -1,5 +1,6 @@
 package com.linkride.backend.discovery;
 
+import com.linkride.backend.report.ReportRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
@@ -30,11 +31,14 @@ class CandidateGenerationServiceImplTest {
 
     private CandidateGenerationServiceImpl candidateGenerationService;
 
+    @Mock
+    private ReportRepository reportRepository;
+
     @BeforeEach
     void setUp() {
         MatchingProperties matchingProperties = new MatchingProperties();
         matchingProperties.setDepartureWindowMinutes(90);
-        candidateGenerationService = new CandidateGenerationServiceImpl(rideRepository, matchingProperties);
+        candidateGenerationService = new CandidateGenerationServiceImpl(rideRepository, matchingProperties, reportRepository);
     }
 
     private TripSearchRequest request(OffsetDateTime desiredDepartureTime, int passengerCount) {
