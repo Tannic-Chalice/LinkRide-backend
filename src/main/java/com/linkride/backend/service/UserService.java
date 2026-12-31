@@ -1,5 +1,6 @@
 package com.linkride.backend.service;
 
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.HttpClientErrorException;
@@ -197,5 +198,29 @@ public class UserService {
         }
 
         return new AuthResponse(user, accessToken, refreshToken, expiresIn);
+    }
+
+    /** Swaps a refresh token for a new login, so nobody is logged out in the middle of a ride. */
+    public AuthResponse refreshLogin(String refreshToken) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("apikey", supabasePublishableKey);
+        JsonNode session;
+        try {
+            session = restTemplate.postForObject(supabaseUrl + "/auth/v1/token?grant_type=refresh_token",
+                    new HttpEntity<>(Map.of("refresh_token", refreshToken), headers), JsonNode.class);
+        } catch (HttpClientErrorException.TooManyRequests e) {
+            // The login is still good, so this must not log anyone out.
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "The login service is busy. Try again soon.");
+        } catch (HttpClientErrorException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Your session has ended. Please log in again.");
+        } catch (RestClientException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Could not reach the login service. Try again soon.");
+        }
+        User user = getUserById(UUID.fromString(session.get("user").get("id").asText()));
+        return new AuthResponse(user, session.get("access_token").asText(),
+                session.get("refresh_token").asText(), session.get("expires_in").asInt());
     }
 }

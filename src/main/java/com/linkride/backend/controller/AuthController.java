@@ -1,5 +1,6 @@
 package com.linkride.backend.controller;
 
+import jakarta.validation.constraints.NotBlank;
 import com.linkride.backend.exception.BusinessRuleViolationException;
 import com.linkride.backend.college.CollegeProperties;
 import com.linkride.backend.dto.AuthResponse;
@@ -39,5 +40,13 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = userService.loginUser(request);
         return ResponseEntity.ok(response);
+    }
+
+    public record RefreshRequest(@NotBlank(message = "Refresh token is required") String refreshToken) {
+    }
+
+    @PostMapping("/refresh")
+    public AuthResponse refresh(@Valid @RequestBody RefreshRequest request) {
+        return userService.refreshLogin(request.refreshToken());
     }
 }

@@ -12,15 +12,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -129,5 +135,38 @@ class UserServiceTest {
 
         assertThat(response.getAccessToken()).isEqualTo("tok");
         assertThat(response.getUser().getId()).isEqualTo(supabaseId);
+    }
+
+    @Test
+    void refreshLogin_success_returnsTheNewTokens() throws Exception {
+        UUID supabaseId = UUID.randomUUID();
+        when(restTemplate.postForObject(anyString(), any(), eq(JsonNode.class))).thenReturn(objectMapper.readTree(
+                "{\"access_token\":\"new\",\"refresh_token\":\"next\",\"expires_in\":3600,"
+                        + "\"user\":{\"id\":\"" + supabaseId + "\"}}"));
+        User user = new User();
+        user.setId(supabaseId);
+        when(userRepository.findById(supabaseId)).thenReturn(Optional.of(user));
+
+        AuthResponse response = userService.refreshLogin("old");
+
+        assertThat(response.getAccessToken()).isEqualTo("new");
+        assertThat(response.getRefreshToken()).isEqualTo("next");
+    }
+
+    @Test
+    void refreshLogin_refusedToken_isUnauthorized() {
+        assertThat(refreshFailure(HttpStatus.BAD_REQUEST)).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void refreshLogin_rateLimited_doesNotEndTheSession() {
+        assertThat(refreshFailure(HttpStatus.TOO_MANY_REQUESTS)).isEqualTo(HttpStatus.BAD_GATEWAY);
+    }
+
+    private HttpStatusCode refreshFailure(HttpStatus supabaseStatus) {
+        when(restTemplate.postForObject(anyString(), any(), eq(JsonNode.class))).thenThrow(
+                HttpClientErrorException.create(supabaseStatus, "", new HttpHeaders(), new byte[0], null));
+        return catchThrowableOfType(ResponseStatusException.class, () -> userService.refreshLogin("old"))
+                .getStatusCode();
     }
 }
