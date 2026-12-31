@@ -2,8 +2,11 @@ package com.linkride.backend.discovery.validation;
 
 import com.linkride.backend.discovery.MatchingProperties;
 import com.linkride.backend.discovery.PassengerSearchContext;
+import com.linkride.backend.discovery.TripSearchRequest;
 import com.linkride.backend.discovery.corridor.CorridorMatchCandidate;
 import com.linkride.backend.ride.Ride;
+import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.route.geometry.GeoMath;
 import com.linkride.backend.route.geometry.NearestPointOnRoute;
 import com.linkride.backend.route.geometry.RouteEtaCalculator;
 import com.linkride.backend.route.geometry.RouteGeometry;
@@ -36,6 +39,9 @@ import java.util.List;
  *   {@code CandidateGenerationServiceImpl} already bounds loosely), must fall within
  *   {@link MatchingProperties#getPickupTimeToleranceMinutes()} of the passenger's desired
  *   departure time.</li>
+ *   <li><b>Walking distance</b> — only when the passenger set a limit. The corridor stage applies
+ *   it between the two routes, so a passenger whose route joins the driver's halfway could
+ *   otherwise be sent on a walk far longer than they asked for.</li>
  * </ul>
  */
 @Service
@@ -54,7 +60,8 @@ public class MatchValidationServiceImpl implements MatchValidationService {
 
         List<CorridorMatchCandidate> results = new ArrayList<>();
         for (CorridorMatchCandidate candidate : candidates) {
-            if (isValid(candidate, passengerCount, desiredDeparture, toleranceMinutes) {
+            if (isValid(candidate, passengerCount, desiredDeparture, toleranceMinutes)
+                    && withinWalkingLimits(candidate, context.getRequest())) {
                 results.add(candidate);
             }
         }
@@ -79,6 +86,16 @@ public class MatchValidationServiceImpl implements MatchValidationService {
         }
 
         return withinPickupTimeWindow(ride, driverGeometry, pickup, desiredDeparture, toleranceMinutes);
+    }
+
+    private boolean withinWalkingLimits(CorridorMatchCandidate candidate, TripSearchRequest request) {
+        return withinWalk(request.getOrigin(), candidate.pickup(), request.getMaxWalkToPickupMeters())
+                && withinWalk(request.getDestination(), candidate.drop(), request.getMaxWalkFromDropMeters());
+    }
+
+    private boolean withinWalk(GeoPointDto place, NearestPointOnRoute stop, Integer maxMeters) {
+        return maxMeters == null
+                || GeoMath.haversineMeters(place.getLatitude(), place.getLongitude(), stop.lat(), stop.lng()) <= maxMeters;
     }
 
     private boolean withinPickupTimeWindow(
