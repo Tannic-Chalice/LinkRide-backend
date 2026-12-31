@@ -33,8 +33,8 @@ public class VehicleApprovalService {
     }
 
     @Transactional
-    public VehicleResponseDTO approve(UUID adminId, UUID carId) {
-        Vehicle vehicle = ownCollegeVehicle(adminId, carId);
+    public VehicleResponseDTO approve(UUID adminId, UUID carId, boolean onlyIfPending) {
+        Vehicle vehicle = carToDecide(adminId, carId, onlyIfPending);
         vehicle.setIsVerified(true);
         vehicle.setRejectionReason(null);
         log(adminId, vehicle, AdminActionType.VEHICLE_APPROVED, null);
@@ -42,8 +42,8 @@ public class VehicleApprovalService {
     }
 
     @Transactional
-    public VehicleResponseDTO reject(UUID adminId, UUID carId, String reason) {
-        Vehicle vehicle = ownCollegeVehicle(adminId, carId);
+    public VehicleResponseDTO reject(UUID adminId, UUID carId, String reason, boolean onlyIfPending) {
+        Vehicle vehicle = carToDecide(adminId, carId, onlyIfPending);
         vehicle.setIsVerified(false);
         vehicle.setRejectionReason(reason);
         log(adminId, vehicle, AdminActionType.VEHICLE_REJECTED, reason);
@@ -55,9 +55,22 @@ public class VehicleApprovalService {
                 vehicle.getOwner().getId(), detail);
     }
 
+    /**
+     * A decided car can still be changed, which is how an approval is withdrawn. A screen working
+     * from the waiting list passes onlyIfPending so it cannot overturn another admin by accident.
+     */
+    private Vehicle carToDecide(UUID adminId, UUID carId, boolean onlyIfPending) {
+        Vehicle vehicle = ownCollegeVehicle(adminId, carId);
+        boolean decided = Boolean.TRUE.equals(vehicle.getIsVerified()) || vehicle.getRejectionReason() != null;
+        if (onlyIfPending && decided) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another admin already decided this vehicle");
+        }
+        return vehicle;
+    }
+
     private Vehicle ownCollegeVehicle(UUID adminId, UUID carId) {
         UUID collegeId = adminAccess.collegeOf(adminId);
-        return vehicleRepository.findById(carId)
+        return vehicleRepository.findForDecision(carId)
                 .filter(v -> v.getOwner().getCollege() != null
                         && collegeId.equals(v.getOwner().getCollege().getCollegeId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));

@@ -4,6 +4,7 @@ import com.linkride.backend.college.College;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.repository.VehicleRepository;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -54,7 +56,7 @@ class VehicleApprovalServiceTest {
         vehicle.setCarMake("Maruti");
         vehicle.setCarModel("Swift");
         lenient().when(adminAccess.collegeOf(adminId)).thenReturn(collegeId);
-        lenient().when(vehicleRepository.findById(carId)).thenReturn(Optional.of(vehicle));
+        lenient().when(vehicleRepository.findForDecision(carId)).thenReturn(Optional.of(vehicle));
     }
 
     @Test
@@ -68,7 +70,7 @@ class VehicleApprovalServiceTest {
     void approve_verifiesAndClearsAnEarlierRejection() {
         vehicle.setRejectionReason("Blurry plate");
 
-        service.approve(adminId, carId);
+        service.approve(adminId, carId, false);
 
         assertThat(vehicle.getIsVerified()).isTrue();
         assertThat(vehicle.getRejectionReason()).isNull();
@@ -80,7 +82,7 @@ class VehicleApprovalServiceTest {
     void reject_recordsTheReason() {
         vehicle.setIsVerified(true);
 
-        service.reject(adminId, carId, "Plate does not match");
+        service.reject(adminId, carId, "Plate does not match", false);
 
         assertThat(vehicle.getIsVerified()).isFalse();
         assertThat(vehicle.getRejectionReason()).isEqualTo("Plate does not match");
@@ -89,10 +91,43 @@ class VehicleApprovalServiceTest {
     }
 
     @Test
+    void onlyIfPending_decidesACarThatIsStillWaiting() {
+        service.approve(adminId, carId, true);
+
+        assertThat(vehicle.getIsVerified()).isTrue();
+    }
+
+    @Test
+    void onlyIfPending_leavesAnApprovedCarAlone() {
+        vehicle.setIsVerified(true);
+
+        assertConflict(() -> service.reject(adminId, carId, "Too late", true));
+        assertThat(vehicle.getIsVerified()).isTrue();
+        assertThat(vehicle.getRejectionReason()).isNull();
+        verifyNoInteractions(adminLog);
+    }
+
+    @Test
+    void onlyIfPending_leavesARejectedCarAlone() {
+        vehicle.setRejectionReason("Blurry plate");
+
+        assertConflict(() -> service.approve(adminId, carId, true));
+        assertThat(vehicle.getIsVerified()).isNotEqualTo(Boolean.TRUE);
+        assertThat(vehicle.getRejectionReason()).isEqualTo("Blurry plate");
+        verifyNoInteractions(adminLog);
+    }
+
+    private void assertConflict(ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
     void anotherCollegesVehicle_is404AndUntouched() {
         vehicle.getOwner().getCollege().setCollegeId(UUID.randomUUID());
 
-        assertThatThrownBy(() -> service.approve(adminId, carId))
+        assertThatThrownBy(() -> service.approve(adminId, carId, false))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(vehicle.getIsVerified()).isFalse();

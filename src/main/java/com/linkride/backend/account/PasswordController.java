@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,10 +27,13 @@ public class PasswordController {
 
     private final SupabaseAccounts supabase;
 
+    @Value("${linkride.password-reset-url}")
+    private String resetPage;
+
     @PostMapping("/forgot-password")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void forgot(@Valid @RequestBody ForgotPasswordRequest request) {
-        supabase.sendPasswordReset(request.email());
+        supabase.sendPasswordReset(request.email(), resetPage);
     }
 
     @PostMapping("/reset-password")
