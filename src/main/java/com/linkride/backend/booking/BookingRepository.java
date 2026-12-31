@@ -30,6 +30,11 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findByPassenger_Id(UUID passengerId);
 
+    /** Every booking on every ride this user drives. */
+    List<Booking> findByRide_Driver_Id(UUID driverId);
+
+    List<Booking> findByRide_Driver_IdAndStatus(UUID driverId, BookingStatus status);
+
     List<Booking> findByPassenger_IdAndStatus(UUID passengerId, BookingStatus status);
 
     /**

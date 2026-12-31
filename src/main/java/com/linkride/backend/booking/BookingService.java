@@ -33,6 +33,9 @@ public interface BookingService {
         return cancelBooking(requesterId, bookingId, null);
     }
 
+    /** Every booking on every ride the driver offers, optionally filtered by status. */
+    List<BookingResponse> listReceivedBookings(UUID driverId, BookingStatus statusFilter);
+
     /** Passenger-only: records that they paid the driver directly. */
     BookingResponse markPaid(UUID passengerId, UUID bookingId);
 

@@ -137,6 +137,15 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listReceivedBookings(UUID driverId, BookingStatus statusFilter) {
+        List<Booking> bookings = statusFilter != null
+                ? bookingRepository.findByRide_Driver_IdAndStatus(driverId, statusFilter)
+                : bookingRepository.findByRide_Driver_Id(driverId);
+        return bookings.stream().map(BookingResponse::from).toList();
+    }
+
+    @Override
     @Transactional
     public BookingResponse markPaid(UUID passengerId, UUID bookingId) {
         Booking booking = findRiddenBooking(bookingId);
