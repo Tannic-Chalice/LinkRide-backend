@@ -1,5 +1,6 @@
 package com.linkride.backend.entity;
 
+import com.linkride.backend.enums.UserRole;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
@@ -28,10 +29,26 @@ public class User {
     private BigDecimal rating = new BigDecimal("5.0");
     @Column(name = "is_verified")
     private Boolean isVerified = false;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false)
+    private UserRole role = UserRole.STUDENT;
+
+    /** Paused by the college until this moment. */
+    @Column(name = "suspended_until")
+    private OffsetDateTime suspendedUntil;
+
+    /** Paused by the college with no end date. */
+    @Column(name = "blocked", nullable = false)
+    private boolean blocked;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
     @UpdateTimestamp
     @Column(name = "updated_at")
     private OffsetDateTime updatedAt;
+
+    public boolean isPaused() {
+        return blocked || (suspendedUntil != null && suspendedUntil.isAfter(OffsetDateTime.now()));
+    }
 }
