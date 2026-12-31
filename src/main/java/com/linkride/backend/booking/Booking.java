@@ -83,6 +83,17 @@ public class Booking {
     @Column(name = "cancelled_by")
     private CancelInitiator cancelledBy;
 
+    @Column(name = "cancel_reason")
+    private String cancelReason;
+
+    /** When the rider said they paid. LinkRide itself moves no money. */
+    @Column(name = "rider_paid_at")
+    private OffsetDateTime riderPaidAt;
+
+    /** When the driver said the money arrived. */
+    @Column(name = "payment_received_at")
+    private OffsetDateTime paymentReceivedAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private Integer version;
