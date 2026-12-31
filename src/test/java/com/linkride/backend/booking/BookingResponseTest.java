@@ -1,5 +1,6 @@
 package com.linkride.backend.booking;
 
+import java.time.OffsetDateTime;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
 import com.linkride.backend.ride.Ride;
@@ -30,6 +31,7 @@ class BookingResponseTest {
         ride.setDriver(driver);
         ride.setPickup(new GeoPoint("A", "A", null));
         ride.setDestination(new GeoPoint("B", "B", null));
+        ride.setDepartureTime(OffsetDateTime.now());
         ride.setRouteGeometry(new RouteGeometry(
                 List.of(new RoutePoint(12.97, 77.50, 0, 0, 0), new RoutePoint(12.97, 77.5923, 10_000, 1200, 1)),
                 10_000, 1200, BoundingBox.of(List.of(new LatLng(12.97, 77.50), new LatLng(12.97, 77.5923)))));

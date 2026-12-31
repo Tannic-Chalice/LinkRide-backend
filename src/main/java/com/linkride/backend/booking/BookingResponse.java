@@ -1,5 +1,8 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.route.geometry.RouteGeometry;
+import com.linkride.backend.route.geometry.RouteEtaCalculator;
+import com.linkride.backend.route.geometry.NearestPointOnRoute;
 import com.linkride.backend.ride.Ride;
 import lombok.Builder;
 import lombok.Data;
@@ -39,6 +42,10 @@ public class BookingResponse {
     /** Whole rupees for this rider's stretch, or null when the ride has no route. Display only. */
     private BigDecimal fareEstimate;
     private BigDecimal passengerRating;
+    /** How far the pickup is from the driver's route. Null when the route is not known. */
+    private Integer pickupOffRouteMeters;
+    /** When the driver should reach the pickup, by the planned route. */
+    private OffsetDateTime pickupTime;
     private String cancelReason;
     private OffsetDateTime riderPaidAt;
     private OffsetDateTime paymentReceivedAt;
@@ -47,8 +54,14 @@ public class BookingResponse {
         // Phone numbers are shared only while the two still have a ride to coordinate.
         boolean active = booking.getStatus() == BookingStatus.ACCEPTED || booking.getStatus() == BookingStatus.CHECKED_IN;
 
+        RouteGeometry route = booking.getRide().getRouteGeometry();
+        NearestPointOnRoute pickup = route == null
+                ? null : route.nearestPoint(booking.getPickupLat(), booking.getPickupLng());
         return BookingResponse.builder()
                 .passengerRating(booking.getPassenger().getRating())
+                .pickupOffRouteMeters(pickup == null ? null : (int) Math.round(pickup.distanceMeters()))
+                .pickupTime(pickup == null ? booking.getRide().getDepartureTime() : RouteEtaCalculator.etaAt(
+                        booking.getRide().getDepartureTime(), route, pickup.cumulativeDistanceMeters()))
                 .cancelReason(booking.getCancelReason())
                 .riderPaidAt(booking.getRiderPaidAt())
                 .paymentReceivedAt(booking.getPaymentReceivedAt())
