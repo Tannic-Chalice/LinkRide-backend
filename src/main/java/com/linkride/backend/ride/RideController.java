@@ -1,5 +1,8 @@
 package com.linkride.backend.ride;
 
+import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.exception.BusinessRuleViolationException;
+import com.linkride.backend.college.CollegeProperties;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +30,7 @@ import java.util.UUID;
 public class RideController {
 
     private final RideService rideService;
+    private final CollegeProperties college;
 
     @PostMapping
     public ResponseEntity<RideResponse> createRide(
@@ -34,6 +38,10 @@ public class RideController {
             Authentication authentication) {
 
         UUID driverId = UUID.fromString(authentication.getName());
+        if (!isOnCampus(request.getPickup()) && !isOnCampus(request.getDestination())) {
+            throw new BusinessRuleViolationException("RIDE_OFF_CAMPUS",
+                    "Every ride has to start or end at " + college.getCampusName() + ".");
+        }
         RideResponse response = rideService.createRide(driverId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -57,5 +65,9 @@ public class RideController {
         UUID driverId = UUID.fromString(authentication.getName());
         RideResponse response = rideService.completeRide(driverId, rideId);
         return ResponseEntity.ok(response);
+    }
+
+    private boolean isOnCampus(GeoPointDto point) {
+        return college.isOnCampus(point.getLatitude(), point.getLongitude());
     }
 }
