@@ -27,18 +27,14 @@ public interface BookingService {
      * {@code SCHEDULED}. Releases the reserved seat if the booking was {@code ACCEPTED}; a no-op
      * seat-wise if it was still {@code PENDING}.
      */
-    BookingResponse cancelBooking(UUID requesterId, UUID bookingId, String reason);
+    BookingResponse cancelBooking(UUID requesterId, UUID bookingId);
 
-    default BookingResponse cancelBooking(UUID requesterId, UUID bookingId) {
-        return cancelBooking(requesterId, bookingId, null);
-    }
+    /** Every booking on every ride this person offers. */
+    List<BookingResponse> listReceivedBookings(UUID driverId);
 
-    /** Every booking on every ride the driver offers, optionally filtered by status. */
-    List<BookingResponse> listReceivedBookings(UUID driverId, BookingStatus statusFilter);
-
-    /** Passenger-only: records that they paid the driver directly. */
     BookingResponse markPaid(UUID passengerId, UUID bookingId);
 
-    /** Driver-only: records that the passenger's cash or UPI payment arrived. */
     BookingResponse markPaymentReceived(UUID driverId, UUID bookingId);
+
+    void rate(UUID raterId, UUID bookingId, RatingRequest rating);
 }

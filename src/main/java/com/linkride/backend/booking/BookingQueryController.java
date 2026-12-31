@@ -1,8 +1,6 @@
 package com.linkride.backend.booking;
 
-import org.springframework.web.bind.annotation.RequestBody;
-import jakarta.validation.constraints.Size;
-import jakarta.validation.Valid;
+import com.linkride.backend.commute.RiderRecords;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -33,27 +31,7 @@ import java.util.UUID;
 public class BookingQueryController {
 
     private final BookingService bookingService;
-
-    public record CancelBookingRequest(
-            @Size(max = 200, message = "The reason must not exceed 200 characters") String reason) {
-    }
-
-    /** For a driver: every booking on every ride they offer. */
-    @GetMapping("/received")
-    public List<BookingResponse> listReceivedBookings(
-            @RequestParam(required = false) BookingStatus status, Authentication authentication) {
-        return bookingService.listReceivedBookings(UUID.fromString(authentication.getName()), status);
-    }
-
-    @PostMapping("/{bookingId}/paid")
-    public BookingResponse markPaid(@PathVariable UUID bookingId, Authentication authentication) {
-        return bookingService.markPaid(UUID.fromString(authentication.getName()), bookingId);
-    }
-
-    @PostMapping("/{bookingId}/payment-received")
-    public BookingResponse markPaymentReceived(@PathVariable UUID bookingId, Authentication authentication) {
-        return bookingService.markPaymentReceived(UUID.fromString(authentication.getName()), bookingId);
-    }
+    private final RiderRecords riderRecords;
 
     /** The authenticated caller's own bookings across all rides, optionally filtered by status. */
     @GetMapping("/mine")
@@ -73,7 +51,8 @@ public class BookingQueryController {
             Authentication authentication) {
 
         UUID requesterId = UUID.fromString(authentication.getName());
-        BookingResponse response = bookingService.getBooking(requesterId, bookingId);
+        BookingResponse response = riderRecords.forDriver(requesterId,
+                bookingService.getBooking(requesterId, bookingId));
         return ResponseEntity.ok(response);
     }
 
@@ -81,12 +60,10 @@ public class BookingQueryController {
     @PostMapping("/{bookingId}/cancel")
     public ResponseEntity<BookingResponse> cancelBooking(
             @PathVariable UUID bookingId,
-            @Valid @RequestBody(required = false) CancelBookingRequest request,
             Authentication authentication) {
 
         UUID requesterId = UUID.fromString(authentication.getName());
-        String reason = request == null ? null : request.reason();
-        BookingResponse response = bookingService.cancelBooking(requesterId, bookingId, reason);
+        BookingResponse response = bookingService.cancelBooking(requesterId, bookingId);
         return ResponseEntity.ok(response);
     }
 }

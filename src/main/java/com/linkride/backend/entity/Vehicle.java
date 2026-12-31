@@ -42,18 +42,12 @@ public class Vehicle {
     @Column(name = "is_verified")
     private Boolean isVerified = false;
 
-    @Column(name = "is_active", nullable = false)
-    private Boolean isActive = true;
-
-    /** Set when an admin turned the vehicle down. Cleared when the owner sends it again. */
+    /** Why the college turned it down; null while waiting or once approved. */
     @Column(name = "rejection_reason")
     private String rejectionReason;
 
-    @Column(name = "reviewed_at")
-    private OffsetDateTime reviewedAt;
-
-    @Column(name = "reviewed_by")
-    private UUID reviewedBy;
+    @Column(name = "is_active", nullable = false)
+    private Boolean isActive = true;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

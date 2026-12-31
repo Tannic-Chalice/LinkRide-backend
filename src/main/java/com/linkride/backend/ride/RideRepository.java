@@ -16,11 +16,9 @@ import java.util.UUID;
 public interface RideRepository extends JpaRepository<Ride, UUID> {
 
     /** Devtools only: every ride created by any of these drivers, for {@code reset()} to enumerate before deleting. */
-    List<Ride> findByDriver_IdOrderByDepartureTimeDesc(UUID driverId);
-
-    long countByDriver_IdAndStatus(UUID driverId, RideStatus status);
-
     List<Ride> findByDriver_IdIn(Collection<UUID> driverIds);
+
+    List<Ride> findByDriver_College_CollegeIdAndStatus(UUID collegeId, RideStatus status);
 
     /**
      * Devtools only: bulk cleanup for {@code reset()}. {@code ride_waypoints} has {@code ON DELETE
@@ -37,17 +35,18 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
 
     /**
      * Coarse, inexpensive candidate pre-filter for passenger search (design doc §2.4) — seat
-     * capacity, successful routing, an active status, a departure-time window, and excluding the
+     * capacity, successful routing, an active status, a departure-time window, the college, and excluding the
      * searching passenger's own rides. Every predicate is a plain indexed-column check; no
      * geometry is involved here (that starts in Phase 2B.4).
      */
     @Query("""
-            SELECT r FROM Ride r JOIN FETCH r.driver JOIN FETCH r.vehicle
+            SELECT r FROM Ride r
             WHERE r.availableSeats >= :passengerCount
               AND r.routeGenerationState = :routeGenerationState
               AND r.status = :status
               AND r.departureTime BETWEEN :windowStart AND :windowEnd
               AND r.driver.id <> :excludedDriverId
+              AND r.driver.college.collegeId = :collegeId
             """)
     List<Ride> findCandidatesForSearch(
             @Param("passengerCount") int passengerCount,
@@ -55,7 +54,8 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
             @Param("status") RideStatus status,
             @Param("windowStart") OffsetDateTime windowStart,
             @Param("windowEnd") OffsetDateTime windowEnd,
-            @Param("excludedDriverId") UUID excludedDriverId);
+            @Param("excludedDriverId") UUID excludedDriverId,
+            @Param("collegeId") UUID collegeId);
 
     /**
      * Atomic, race-free seat reservation (Phase 3.4 design doc §5) — the WHERE clause's seat and
@@ -126,4 +126,19 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
               AND r.status = com.linkride.backend.ride.RideStatus.IN_PROGRESS
             """)
     int completeIfInProgress(@Param("rideId") UUID rideId);
+
+    /** Every scheduled, not-yet-departed ride with a free seat from this college, except the viewer's own. */
+    @Query("""
+            SELECT r FROM Ride r JOIN FETCH r.driver d
+            WHERE d.college.collegeId = :collegeId
+              AND d.id <> :viewerId
+              AND r.status = com.linkride.backend.ride.RideStatus.SCHEDULED
+              AND r.departureTime > :now
+              AND r.availableSeats > 0
+            ORDER BY r.departureTime, r.rideId
+            """)
+    List<Ride> findUpcomingForCollege(
+            @Param("collegeId") UUID collegeId,
+            @Param("viewerId") UUID viewerId,
+            @Param("now") OffsetDateTime now);
 }

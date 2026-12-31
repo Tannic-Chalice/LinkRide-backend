@@ -1,7 +1,7 @@
 package com.linkride.backend.devtools;
 
-import com.linkride.backend.report.ReportRepository;
-import com.linkride.backend.rating.RatingRepository;
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.boarding.BoardingQrResponse;
 import com.linkride.backend.boarding.BoardingService;
 import com.linkride.backend.boarding.BoardingTokenRepository;
@@ -40,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -98,8 +99,7 @@ public class DemoSeedService {
     private final DevToolsProperties properties;
 
     private final UserRepository userRepository;
-    private final RatingRepository ratingRepository;
-    private final ReportRepository reportRepository;
+    private final CollegeRepository collegeRepository;
     private final VehicleRepository vehicleRepository;
     private final RideRepository rideRepository;
     private final BookingRepository bookingRepository;
@@ -181,6 +181,12 @@ public class DemoSeedService {
                 .build();
     }
 
+    /** Demo users keep their seed email domain (reset finds them by it) but belong to the first college. */
+    College demoCollege() {
+        return collegeRepository.findByEmailDomain("rvce.edu.in")
+                .orElseThrow(() -> new IllegalStateException("The RVCE college row is missing"));
+    }
+
     // ─── Part 1: drivers + vehicles ────────────────────────────────────────────
 
     private List<SeededDriver> createDrivers(String runTag, ThreadLocalRandom random) {
@@ -193,6 +199,7 @@ public class DemoSeedService {
             user.setCollegeEmail("driver%02d-%s@%s".formatted(i, runTag, properties.getSeedEmailDomain()));
             user.setPhoneNumber(SeedGeoData.randomPhoneNumber(random));
             user.setIsVerified(true);
+            user.setCollege(demoCollege());
             User saved = userService.createTestUser(user);
 
             SeedGeoData.Corridor corridor = SeedGeoData.randomCorridor(random);
@@ -257,9 +264,17 @@ public class DemoSeedService {
                     + random.nextInt(properties.getMaxRidesPerDriver() - properties.getMinRidesPerDriver() + 1);
 
             for (int r = 0; r < rideCount; r++) {
-                List<SeedGeoData.Locality> stops = driver.corridor().stops();
-                int startIdx = random.nextInt(stops.size() - 1);
-                int endIdx = startIdx + 1 + random.nextInt(stops.size() - startIdx - 1);
+                // Half the rides go to campus (the corridor's last stop), half come back from it.
+                SeedGeoData.Corridor corridor = driver.corridor();
+                boolean fromCampus = random.nextBoolean();
+                if (fromCampus) {
+                    List<SeedGeoData.Locality> backwards = new ArrayList<>(corridor.stops());
+                    Collections.reverse(backwards);
+                    corridor = new SeedGeoData.Corridor(corridor.label(), backwards);
+                }
+                List<SeedGeoData.Locality> stops = corridor.stops();
+                int startIdx = fromCampus ? 0 : random.nextInt(stops.size() - 1);
+                int endIdx = fromCampus ? 1 + random.nextInt(stops.size() - 1) : stops.size() - 1;
 
                 GeoPointDto pickup = toGeoPointDto(stops.get(startIdx), random);
                 GeoPointDto destination = toGeoPointDto(stops.get(endIdx), random);
@@ -287,7 +302,7 @@ public class DemoSeedService {
                             response.getRideId(), response.getRouteGenerationState());
                 }
 
-                rides.add(new SeededRide(response.getRideId(), driver.id(), driver.corridor(), startIdx, endIdx,
+                rides.add(new SeededRide(response.getRideId(), driver.id(), corridor, startIdx, endIdx,
                         departureTime));
             }
         }
@@ -310,6 +325,7 @@ public class DemoSeedService {
             user.setCollegeEmail("passenger%03d-%s@%s".formatted(i, runTag, properties.getSeedEmailDomain()));
             user.setPhoneNumber(SeedGeoData.randomPhoneNumber(random));
             user.setIsVerified(true);
+            user.setCollege(demoCollege());
             User saved = userService.createTestUser(user);
             passengerIdsOut.add(saved.getId());
 
@@ -562,10 +578,6 @@ public class DemoSeedService {
         List<UUID> bookingIds = rideIds.isEmpty() ? List.of()
                 : bookingRepository.findByRide_RideIdIn(rideIds).stream().map(Booking::getBookingId).toList();
 
-        reportRepository.deleteByUserIds(userIds);
-        if (!bookingIds.isEmpty()) {
-            ratingRepository.deleteByBookingIds(bookingIds);
-        }
         int verificationsDeleted = bookingIds.isEmpty() ? 0
                 : boardingVerificationRepository.deleteByBooking_BookingIdIn(bookingIds);
         int tokensDeleted = bookingIds.isEmpty() ? 0

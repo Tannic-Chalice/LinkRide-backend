@@ -1,17 +1,23 @@
 package com.linkride.backend.discovery;
 
-import java.util.UUID;
-import java.util.Set;
-import com.linkride.backend.report.ReportRepository;
+import com.linkride.backend.college.CollegeAccess;
+import com.linkride.backend.entity.User;
+import com.linkride.backend.exception.ResourceNotFoundException;
+import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.route.RouteGenerationState;
+import com.linkride.backend.safety.ReportRepository;
+import com.linkride.backend.safety.Visibility;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Phase 2B.3: coarse, inexpensive metadata filtering only — seat capacity, successful routing,
@@ -39,29 +45,33 @@ import java.util.List;
 public class CandidateGenerationServiceImpl implements CandidateGenerationService {
 
     private final RideRepository rideRepository;
-    private final MatchingProperties matchingProperties;
+    private final UserRepository userRepository;
     private final ReportRepository reportRepository;
+    private final MatchingProperties matchingProperties;
 
+    /** Transactional because the passenger's college is loaded lazily to check access. */
     @Override
+    @Transactional(readOnly = true)
     public List<Ride> generateCandidates(PassengerSearchContext context) {
         TripSearchRequest request = context.getRequest();
         OffsetDateTime desiredDeparture = request.getDesiredDepartureTime();
-        int windowMinutes = matchingProperties.getDepartureWindowMinutes();
-        if (request.getTimeToleranceMinutes() != null) {
-            windowMinutes += Math.max(0,
-                    request.getTimeToleranceMinutes() - matchingProperties.getPickupTimeToleranceMinutes());
-        }
+        int windowMinutes = Math.max(matchingProperties.getDepartureWindowMinutes(),
+                request.getTimeToleranceMinutes() == null ? 0 : request.getTimeToleranceMinutes());
 
-        List<Ride> rides = rideRepository.findCandidatesForSearch(
+        User passenger = userRepository.findById(context.getPassengerId())
+                .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+
+        List<Ride> candidates = rideRepository.findCandidatesForSearch(
                 request.getPassengerCount(),
                 RouteGenerationState.READY,
                 RideStatus.SCHEDULED,
                 desiredDeparture.minusMinutes(windowMinutes),
                 desiredDeparture.plusMinutes(windowMinutes),
-                context.getPassengerId());
-        Set<UUID> keptApart = reportRepository.findPeopleKeptApartFrom(context.getPassengerId());
-        return rides.stream()
-                .filter(ride -> keptApart.isEmpty() || !keptApart.contains(ride.getDriver().getId()))
-                .toList();
+                context.getPassengerId(),
+                CollegeAccess.collegeIdOf(passenger));
+
+        Set<UUID> hidden = reportRepository.hiddenFrom(context.getPassengerId());
+        Set<UUID> hiddenRides = reportRepository.ridesWithSomeoneHiddenFrom(context.getPassengerId());
+        return candidates.stream().filter(ride -> Visibility.canSee(hidden, hiddenRides, passenger, ride)).toList();
     }
 }

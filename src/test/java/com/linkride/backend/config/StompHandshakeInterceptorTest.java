@@ -31,11 +31,14 @@ class StompHandshakeInterceptorTest {
     @Mock
     private JwtService jwtService;
 
+    @Mock
+    private com.linkride.backend.account.AccountStatus accountStatus;
+
     private StompHandshakeInterceptor interceptor;
 
     @BeforeEach
     void setUp() {
-        interceptor = new StompHandshakeInterceptor(jwtService);
+        interceptor = new StompHandshakeInterceptor(jwtService, accountStatus);
     }
 
     @Test
@@ -65,7 +68,7 @@ class StompHandshakeInterceptorTest {
 
     @Test
     void beforeHandshake_invalidToken_rejectsWithUnauthorized() {
-        when(jwtService.extractUserId("bad-token")).thenThrow(new JwtException("bad signature"));
+        when(jwtService.validateAndExtractClaims("bad-token")).thenThrow(new JwtException("bad signature"));
         MockHttpServletResponse servletResponse = new MockHttpServletResponse();
         Map<String, Object> attributes = new HashMap<>();
 
@@ -80,7 +83,10 @@ class StompHandshakeInterceptorTest {
     @Test
     void beforeHandshake_validToken_resolvesPrincipalAttributeAndAllowsTheUpgrade() {
         String userId = UUID.randomUUID().toString();
-        when(jwtService.extractUserId("valid-token")).thenReturn(userId);
+        io.jsonwebtoken.Claims claims = org.mockito.Mockito.mock(io.jsonwebtoken.Claims.class);
+        when(claims.getSubject()).thenReturn(userId);
+        when(jwtService.validateAndExtractClaims("valid-token")).thenReturn(claims);
+        when(accountStatus.accepts(UUID.fromString(userId), null)).thenReturn(true);
         MockHttpServletResponse servletResponse = new MockHttpServletResponse();
         Map<String, Object> attributes = new HashMap<>();
 

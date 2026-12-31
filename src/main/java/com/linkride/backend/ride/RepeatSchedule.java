@@ -1,5 +1,6 @@
 package com.linkride.backend.ride;
 
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.time.DayOfWeek;
@@ -14,6 +15,7 @@ import java.util.List;
 @Data
 public class RepeatSchedule {
 
+    @NotNull(message = "Repeat frequency is required")
     private RepeatFrequency frequency;
 
     /** Only meaningful when {@code frequency == WEEKLY}. */

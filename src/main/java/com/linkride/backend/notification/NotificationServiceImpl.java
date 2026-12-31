@@ -56,7 +56,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void deliver(Notification notification, NotificationEvent event) {
-        boolean pushEnabled = preferenceRepository
+        boolean pushEnabled = NotificationEvent.SOS_RAISED.equals(event.type()) || preferenceRepository
                 .findByUserIdAndCategory(event.recipientUserId(), event.category())
                 .map(NotificationPreference::getPushEnabled)
                 .orElse(true);

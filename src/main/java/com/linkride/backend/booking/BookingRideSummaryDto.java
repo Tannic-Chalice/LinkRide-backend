@@ -1,8 +1,8 @@
 package com.linkride.backend.booking;
 
-import java.math.BigDecimal;
-import com.linkride.backend.vehicle.VehicleResponseDTO;
 import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.vehicle.VehicleResponseDTO;
+import java.math.BigDecimal;
 import com.linkride.backend.ride.RideStatus;
 import lombok.Builder;
 import lombok.Data;

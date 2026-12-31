@@ -1,6 +1,7 @@
 package com.linkride.backend.vehicle;
 
 import com.linkride.backend.entity.Vehicle;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;
 import lombok.Data;
 
@@ -14,6 +15,9 @@ public class VehicleResponseDTO {
     private UUID carId;
     private UUID ownerId;
     private String ownerName;
+    /** Only filled in for the college admin's approval queue: riders must never see it. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String ownerEmail;
     private String numberPlate;
     private String carMake;
     private String carModel;
@@ -21,9 +25,9 @@ public class VehicleResponseDTO {
     private Integer noOfSeats;
     private Boolean hasAc;
     private Boolean isVerified;
+    private String rejectionReason;
     /** PENDING, APPROVED or REJECTED. */
     private String reviewStatus;
-    private String rejectionReason;
     private OffsetDateTime createdAt;
 
     /**
@@ -54,9 +58,9 @@ public class VehicleResponseDTO {
                 .noOfSeats(vehicle.getNoOfSeats())
                 .hasAc(vehicle.getHasAc())
                 .isVerified(vehicle.getIsVerified())
+                .rejectionReason(vehicle.getRejectionReason())
                 .reviewStatus(Boolean.TRUE.equals(vehicle.getIsVerified()) ? "APPROVED"
                         : vehicle.getRejectionReason() != null ? "REJECTED" : "PENDING")
-                .rejectionReason(vehicle.getRejectionReason())
                 .createdAt(vehicle.getCreatedAt())
                 .assetUrl(assetUrl)
                 .build();

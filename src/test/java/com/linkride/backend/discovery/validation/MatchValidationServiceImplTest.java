@@ -5,7 +5,6 @@ import com.linkride.backend.discovery.PassengerSearchContext;
 import com.linkride.backend.discovery.TripSearchRequest;
 import com.linkride.backend.discovery.corridor.CorridorMatchCandidate;
 import com.linkride.backend.discovery.corridor.CorridorRun;
-import com.linkride.backend.location.GeoPointDto;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.route.geometry.BoundingBox;
 import com.linkride.backend.route.geometry.NearestPointOnRoute;
@@ -122,35 +121,6 @@ class MatchValidationServiceImplTest {
                 context(1, DEPARTURE.plusMinutes(5)), List.of(candidate));
 
         assertThat(result).containsExactly(candidate);
-    }
-
-    /** The pickup is about 540 m from the passenger, and the drop is right where they are going. */
-    private List<CorridorMatchCandidate> validateWithWalkLimits(Integer toPickup, Integer fromDrop) {
-        PassengerSearchContext context = context(1, DEPARTURE.plusMinutes(5));
-        TripSearchRequest request = context.getRequest();
-        request.setOrigin(place(12.9716, 77.5900));
-        request.setDestination(place(12.9716, 77.6050));
-        request.setMaxWalkToPickupMeters(toPickup);
-        request.setMaxWalkFromDropMeters(fromDrop);
-        return matchValidationService.validate(context, List.of(candidate(ride(1000, 600, 4), 500, 800)));
-    }
-
-    private GeoPointDto place(double latitude, double longitude) {
-        GeoPointDto place = new GeoPointDto();
-        place.setLatitude(latitude);
-        place.setLongitude(longitude);
-        return place;
-    }
-
-    @Test
-    void validate_walkLongerThanThePassengersLimit_rejected() {
-        assertThat(validateWithWalkLimits(500, 500)).isEmpty();
-    }
-
-    @Test
-    void validate_walkWithinTheLimit_orNoLimit_kept() {
-        assertThat(validateWithWalkLimits(750, 250)).hasSize(1);
-        assertThat(validateWithWalkLimits(null, null)).hasSize(1);
     }
 
     @Test

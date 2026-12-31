@@ -46,8 +46,8 @@ public class BoardingController {
 
     @PostMapping("/otp")
     public ResponseEntity<OtpGenerateResponse> generateOtp(@PathVariable UUID bookingId, Authentication authentication) {
-        UUID requesterId = UUID.fromString(authentication.getName());
-        return ResponseEntity.ok(boardingService.generateOtp(requesterId, bookingId));
+        UUID driverId = UUID.fromString(authentication.getName());
+        return ResponseEntity.ok(boardingService.generateOtp(driverId, bookingId));
     }
 
     @PostMapping("/otp/verify")

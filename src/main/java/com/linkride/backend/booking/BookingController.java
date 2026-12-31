@@ -1,5 +1,6 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.commute.RiderRecords;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,7 @@ import java.util.UUID;
 public class BookingController {
 
     private final BookingService bookingService;
+    private final RiderRecords riderRecords;
 
     @PostMapping
     public ResponseEntity<BookingResponse> requestBooking(
@@ -53,6 +55,7 @@ public class BookingController {
 
         UUID driverId = UUID.fromString(authentication.getName());
         List<BookingResponse> response = bookingService.listBookingsForRide(driverId, rideId, status);
+        response.forEach(booking -> riderRecords.forDriver(driverId, booking));
         return ResponseEntity.ok(response);
     }
 }

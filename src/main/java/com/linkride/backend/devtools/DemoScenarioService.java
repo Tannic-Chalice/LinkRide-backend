@@ -1,5 +1,7 @@
 package com.linkride.backend.devtools;
 
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeRepository;
 import com.linkride.backend.boarding.BoardingQrResponse;
 import com.linkride.backend.boarding.BoardingService;
 import com.linkride.backend.booking.BookingCreateRequest;
@@ -56,6 +58,7 @@ public class DemoScenarioService {
     private final TripSearchService tripSearchService;
     private final DevToolsProperties properties;
     private final VehicleRepository vehicleRepository;
+    private final CollegeRepository collegeRepository;
 
     public ScenarioResult runScenario() {
         List<ScenarioStep> steps = new ArrayList<>();
@@ -73,6 +76,9 @@ public class DemoScenarioService {
         passenger.setCollegeEmail("scenario-passenger-%s@%s".formatted(runTag, properties.getSeedEmailDomain()));
         passenger.setPhoneNumber(SeedGeoData.randomPhoneNumber(ThreadLocalRandom.current()));
         passenger.setIsVerified(true);
+        College college = collegeRepository.findByEmailDomain("rvce.edu.in")
+                .orElseThrow(() -> new IllegalStateException("The RVCE college row is missing"));
+        passenger.setCollege(college);
         User savedPassenger = userService.createTestUser(passenger);
         steps.add(step(1, "Create Passenger",
                 "Passenger " + savedPassenger.getFullName() + " (" + savedPassenger.getId() + ") created."));
@@ -84,6 +90,7 @@ public class DemoScenarioService {
         driver.setCollegeEmail("scenario-driver-%s@%s".formatted(runTag, properties.getSeedEmailDomain()));
         driver.setPhoneNumber(SeedGeoData.randomPhoneNumber(ThreadLocalRandom.current()));
         driver.setIsVerified(true);
+        driver.setCollege(college);
         User savedDriver = userService.createTestUser(driver);
 
         VehicleRequestDTO vehicleRequest = new VehicleRequestDTO();

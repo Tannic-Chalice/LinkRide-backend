@@ -33,7 +33,7 @@ public interface BoardingService {
      * (a driver-initiated "resend"), and sends it to the passenger. Same preconditions as
      * {@link #issueQr} — {@code ACCEPTED} booking, {@code SCHEDULED} ride.
      */
-    OtpGenerateResponse generateOtp(UUID requesterId, UUID bookingId);
+    OtpGenerateResponse generateOtp(UUID driverId, UUID bookingId);
 
     /**
      * Driver-only: the driver reads back the code the passenger received and submits it here on

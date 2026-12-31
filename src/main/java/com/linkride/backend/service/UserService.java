@@ -1,14 +1,22 @@
 package com.linkride.backend.service;
 
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.http.HttpStatus;
 import com.linkride.backend.exception.BusinessRuleViolationException;
+import org.springframework.web.client.HttpClientErrorException;
+import com.linkride.backend.account.RestrictionHolds;
+import com.linkride.backend.account.StaleSignups;
+import com.linkride.backend.account.SupabaseAccounts;
+import java.time.OffsetDateTime;
+import lombok.extern.slf4j.Slf4j;
+import com.linkride.backend.college.College;
+import com.linkride.backend.college.CollegeAccess;
+import com.linkride.backend.college.CollegeRepository;
+import com.linkride.backend.college.EmailDomains;
+import com.linkride.backend.entity.Gender;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,10 +32,12 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
 import java.util.Map;
+@Slf4j
 @Service
 public class UserService {
 
     private final UserRepository userRepository;
+    private final CollegeRepository collegeRepository;
     private final RestTemplate restTemplate;
 
     @Value("${supabase.url}")
@@ -37,8 +47,20 @@ public class UserService {
     private String supabasePublishableKey;
 
     // Spring Boot automatically injects the repository here
-    public UserService(UserRepository userRepository) {
+    private final SupabaseAccounts supabase;
+    private final RestrictionHolds holds;
+    private final StaleSignups staleSignups;
+
+    @Value("${linkride.terms.version:1}")
+    private String termsVersion;
+
+    public UserService(UserRepository userRepository, CollegeRepository collegeRepository,
+                       SupabaseAccounts supabase, RestrictionHolds holds, StaleSignups staleSignups) {
         this.userRepository = userRepository;
+        this.collegeRepository = collegeRepository;
+        this.supabase = supabase;
+        this.holds = holds;
+        this.staleSignups = staleSignups;
         this.restTemplate = new RestTemplate();
     }
 
@@ -71,14 +93,30 @@ public class UserService {
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("Passwords do not match");
         }
-        // Checked before Supabase creates the login, which would otherwise be left without a profile.
-        if (userRepository.existsByCollegeEmail(request.getEmail())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This email already has an account. Log in instead.");
+
+        if (!termsVersion.equals(request.getAcceptedTermsVersion())) {
+            throw new IllegalArgumentException("Accept the current terms and privacy notice (version " + termsVersion + ")");
         }
-        if (userRepository.existsByPhoneNumber(request.getPhone())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another account already uses that phone number");
+
+        String gender = Gender.normalize(request.getGender());
+
+        // Looked up first, so a refused signup never creates a Supabase account.
+        String domain = EmailDomains.of(request.getEmail());
+        College college = collegeRepository.findByEmailDomain(domain).orElse(null);
+        boolean staff = college == null;
+        if (staff) {
+            college = collegeRepository.findByStaffEmailDomain(domain)
+                    .orElseThrow(() -> new IllegalArgumentException("Sign up with your college email"));
+            if (!college.isStaffAllowed()) {
+                throw new IllegalArgumentException("Your college has not opened LinkRide to staff and faculty");
+            }
         }
-        
+        if (college.licenceHasEnded()) {
+            throw new IllegalArgumentException("Your college's LinkRide licence has ended");
+        }
+
+        staleSignups.clear(request.getEmail(), request.getPhone());
+
         // 1. Register with Supabase Auth API
         String url = supabaseUrl + "/auth/v1/signup";
         
@@ -100,6 +138,11 @@ public class UserService {
         ResponseEntity<JsonNode> response;
         try {
             response = restTemplate.postForEntity(url, entity, JsonNode.class);
+        } catch (HttpClientErrorException e) {
+            if (e.getResponseBodyAsString().contains("user_already_exists")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have an account. Log in instead.");
+            }
+            throw new RuntimeException("Failed to register with Supabase: " + e.getMessage());
         } catch (Exception e) {
             throw new RuntimeException("Failed to register with Supabase: " + e.getMessage());
         }
@@ -135,9 +178,34 @@ public class UserService {
         user.setCollegeEmail(request.getEmail());
         user.setPhoneNumber(request.getPhone());
         user.setIsVerified(false);
-        
-        User savedUser = userRepository.save(user);
+        user.setCollege(college);
+        user.setGender(gender);
+        user.setStaff(staff);
+        user.setTermsVersion(termsVersion);
+        user.setTermsAcceptedAt(OffsetDateTime.now());
+        holds.apply(user);
+
+        // Supabase answers a repeat signup with the existing id; that login must survive a failure here.
+        boolean hadProfile = userRepository.existsById(user.getId());
+        User savedUser;
+        try {
+            savedUser = userRepository.saveAndFlush(user);
+        } catch (RuntimeException e) {
+            if (!hadProfile) {
+                removeLogin(user.getId());
+            }
+            throw e;
+        }
+        holds.relink(savedUser);
         return new AuthResponse(savedUser, accessToken, refreshToken, expiresIn);
+    }
+
+    private void removeLogin(UUID userId) {
+        try {
+            supabase.deleteUser(userId);
+        } catch (RuntimeException e) {
+            log.warn("Login {} was left without a profile: {}", userId, e.getMessage());
+        }
     }
 
     /**
@@ -161,13 +229,9 @@ public class UserService {
             response = restTemplate.postForEntity(url, entity, JsonNode.class);
         } catch (HttpClientErrorException e) {
             if (e.getResponseBodyAsString().contains("email_not_confirmed")) {
-                throw new BusinessRuleViolationException("EMAIL_NOT_CONFIRMED",
-                        "Confirm your email first. We sent you a link.");
+                throw new BusinessRuleViolationException("EMAIL_NOT_CONFIRMED", "Confirm your email first");
             }
             throw new IllegalArgumentException("Invalid email or password");
-        } catch (ResourceAccessException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Could not reach the login service. Try again soon.");
         } catch (Exception e) {
             // Client-fault: wrong credentials (or Supabase rejected the request) -- IllegalArgumentException
             // maps to 400 VALIDATION_ERROR via GlobalExceptionHandler, matching this method's existing
@@ -175,7 +239,20 @@ public class UserService {
             throw new IllegalArgumentException("Invalid email or password");
         }
 
-        JsonNode responseBody = response.getBody();
+        return sessionFor(response.getBody());
+    }
+
+    /** A new access token. Every refusal is 401, so the app sends the person back to log in. */
+    public AuthResponse refreshLogin(String refreshToken) {
+        JsonNode session = supabase.refresh(refreshToken);
+        try {
+            return sessionFor(session);
+        } catch (IllegalArgumentException | ResponseStatusException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Log in again");
+        }
+    }
+
+    private AuthResponse sessionFor(JsonNode responseBody) {
         if (responseBody == null || !responseBody.has("access_token")) {
              throw new IllegalArgumentException("Unexpected response from Supabase login");
         }
@@ -196,31 +273,11 @@ public class UserService {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
+        CollegeAccess.requireCollege(user);
+        if (user.getRemovedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your college has removed this account");
+        }
 
         return new AuthResponse(user, accessToken, refreshToken, expiresIn);
-    }
-
-    /** Swaps a refresh token for a new login, so nobody is logged out in the middle of a ride. */
-    public AuthResponse refreshLogin(String refreshToken) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("apikey", supabasePublishableKey);
-        JsonNode session;
-        try {
-            session = restTemplate.postForObject(supabaseUrl + "/auth/v1/token?grant_type=refresh_token",
-                    new HttpEntity<>(Map.of("refresh_token", refreshToken), headers), JsonNode.class);
-        } catch (HttpClientErrorException.TooManyRequests e) {
-            // The login is still good, so this must not log anyone out.
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "The login service is busy. Try again soon.");
-        } catch (HttpClientErrorException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Your session has ended. Please log in again.");
-        } catch (RestClientException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Could not reach the login service. Try again soon.");
-        }
-        User user = getUserById(UUID.fromString(session.get("user").get("id").asText()));
-        return new AuthResponse(user, session.get("access_token").asText(),
-                session.get("refresh_token").asText(), session.get("expires_in").asInt());
     }
 }

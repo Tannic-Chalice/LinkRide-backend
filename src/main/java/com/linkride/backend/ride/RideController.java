@@ -1,21 +1,18 @@
 package com.linkride.backend.ride;
 
-import com.linkride.backend.location.GeoPointDto;
-import com.linkride.backend.exception.BusinessRuleViolationException;
-import com.linkride.backend.college.CollegeProperties;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -32,7 +29,6 @@ import java.util.UUID;
 public class RideController {
 
     private final RideService rideService;
-    private final CollegeProperties college;
 
     @PostMapping
     public ResponseEntity<RideResponse> createRide(
@@ -40,19 +36,13 @@ public class RideController {
             Authentication authentication) {
 
         UUID driverId = UUID.fromString(authentication.getName());
-        if (!isOnCampus(request.getPickup()) && !isOnCampus(request.getDestination())) {
-            throw new BusinessRuleViolationException("RIDE_OFF_CAMPUS",
-                    "Every ride has to start or end at " + college.getCampusName() + ".");
-        }
         RideResponse response = rideService.createRide(driverId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    /** The authenticated driver's own rides, latest departure first. */
     @GetMapping("/mine")
-    public ResponseEntity<List<RideResponse>> listMyRides(Authentication authentication) {
-        UUID driverId = UUID.fromString(authentication.getName());
-        return ResponseEntity.ok(rideService.listMyRides(driverId));
+    public List<RideResponse> mine(Authentication authentication) {
+        return rideService.upcomingRides(UUID.fromString(authentication.getName()));
     }
 
     @PostMapping("/{rideId}/cancel")
@@ -74,9 +64,5 @@ public class RideController {
         UUID driverId = UUID.fromString(authentication.getName());
         RideResponse response = rideService.completeRide(driverId, rideId);
         return ResponseEntity.ok(response);
-    }
-
-    private boolean isOnCampus(GeoPointDto point) {
-        return college.isOnCampus(point.getLatitude(), point.getLongitude());
     }
 }

@@ -4,8 +4,16 @@ import com.linkride.backend.filter.AuthRateLimitFilter;
 import com.linkride.backend.filter.CorrelationIdFilter;
 import com.linkride.backend.filter.JwtAuthFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.config.Customizer;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -49,6 +57,9 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+            // Lets the listed websites call the API from a browser; see corsConfigurationSource.
+            .cors(Customizer.withDefaults())
+
             // 1. Disable CSRF — we use JWTs, not browser session cookies
             .csrf(AbstractHttpConfigurer::disable)
 
@@ -61,7 +72,12 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/auth/**").permitAll()      // Login & Signup: open
                 .requestMatchers("/api/v1/users/test").permitAll()  // Legacy test endpoint: open
                 .requestMatchers("/api/v1/test").permitAll()        // Liveness check: open (Phase 5 §10 gap fix)
-                .requestMatchers("/api/v1/college").permitAll()     // Sign-up screen needs it before login
+                // Asked for by the signup screen, before there is a token.
+                .requestMatchers(HttpMethod.GET, "/api/v1/college").permitAll()
+                // A trip link is read by someone without an account; the unguessable token is the permission.
+                .requestMatchers(HttpMethod.GET, "/api/v1/trip-links/*").permitAll()
+                // A removed student has no working token; their password is the permission.
+                .requestMatchers(HttpMethod.POST, "/api/v1/account/erase").permitAll()
                 .requestMatchers("/error").permitAll()              // Allow Spring Boot error handling (prevents 403 on 400 errors)
                 // Health/info only -- deployment platforms probe these without a JWT (Phase 5 §8).
                 // The broader actuator surface (dev-only, see application-dev.properties) is
@@ -95,5 +111,21 @@ public class SecurityConfig {
             .addFilterBefore(correlationIdFilter, AuthRateLimitFilter.class);
 
         return http.build();
+    }
+
+    /**
+     * Browsers refuse to let a website call an API on another address unless the API names that website.
+     * The mobile app is not a browser and is unaffected. No cookies are involved: callers send their token.
+     */
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${linkride.admin.web-origins}") List<String> webOrigins) {
+        CorsConfiguration rules = new CorsConfiguration();
+        rules.setAllowedOrigins(webOrigins);
+        rules.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+        rules.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", rules);
+        return source;
     }
 }

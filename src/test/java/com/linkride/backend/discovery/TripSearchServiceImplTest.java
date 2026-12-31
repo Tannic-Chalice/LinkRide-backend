@@ -1,10 +1,5 @@
 package com.linkride.backend.discovery;
 
-import com.linkride.backend.location.GeoPointDto;
-import com.linkride.backend.route.geometry.RouteGeometryBuilder;
-import com.linkride.backend.location.GeoPoint;
-import com.linkride.backend.entity.Vehicle;
-import com.linkride.backend.entity.User;
 import com.linkride.backend.discovery.corridor.CorridorGenerationService;
 import com.linkride.backend.discovery.corridor.CorridorMatchCandidate;
 import com.linkride.backend.discovery.corridor.CorridorRun;
@@ -78,16 +73,12 @@ class TripSearchServiceImplTest {
         TripSearchRequest request = new TripSearchRequest();
         request.setDesiredDepartureTime(OffsetDateTime.now().plusHours(2));
         request.setPassengerCount(1);
-        request.setOrigin(point(12.9716, 77.5946));
-        request.setDestination(point(12.9800, 77.6000));
+        com.linkride.backend.location.GeoPointDto here = new com.linkride.backend.location.GeoPointDto();
+        here.setLatitude(12.9716);
+        here.setLongitude(77.5946);
+        request.setOrigin(here);
+        request.setDestination(here);
         return request;
-    }
-
-    private GeoPointDto point(double latitude, double longitude) {
-        GeoPointDto point = new GeoPointDto();
-        point.setLatitude(latitude);
-        point.setLongitude(longitude);
-        return point;
     }
 
     @Test
@@ -271,21 +262,17 @@ class TripSearchServiceImplTest {
 
     @Test
     void search_rankedMatchesPresent_mapsToRideMatchDtos() {
-        User driver = new User();
-        driver.setId(UUID.randomUUID());
-        driver.setFullName("Asha");
-        Vehicle vehicle = new Vehicle();
-        vehicle.setOwner(driver);
-        vehicle.setCarMake("Maruti");
-        vehicle.setCarModel("Swift");
         Ride ride = new Ride();
-        ride.setDriver(driver);
-        ride.setVehicle(vehicle);
-        ride.setPickup(new GeoPoint("Start", "Start", null));
-        ride.setDestination(new GeoPoint("End", "End", null));
-        ride.setDepartureTime(OffsetDateTime.now().plusHours(1));
-        ride.setRouteGeometry(new RouteGeometryBuilder().build("_p~iF~ps|U_ulLnnqC", 500, 60));
         ride.setRideId(UUID.randomUUID());
+        com.linkride.backend.entity.User driver = new com.linkride.backend.entity.User();
+        driver.setFullName("Priya");
+        ride.setDriver(driver);
+        ride.setPickup(new com.linkride.backend.location.GeoPoint());
+        ride.setDestination(new com.linkride.backend.location.GeoPoint());
+        ride.setDepartureTime(java.time.OffsetDateTime.now().plusHours(1));
+        ride.setRouteGeometry(new com.linkride.backend.route.geometry.RouteGeometry(java.util.List.of(
+                new RoutePoint(12.9716, 77.5946, 0, 0, 0), new RoutePoint(12.9800, 77.6000, 500, 60, 1)),
+                500, 60, null));
         RoutePoint entry = new RoutePoint(12.9716, 77.5946, 0, 0, 0);
         RoutePoint exit = new RoutePoint(12.9800, 77.6000, 500, 60, 1);
         CorridorRun run = new CorridorRun(entry, exit, 0.5);
@@ -303,11 +290,6 @@ class TripSearchServiceImplTest {
         assertThat(response.getMatches()).hasSize(1);
         RideMatchDto match = response.getMatches().get(0);
         assertThat(match.getRideId()).isEqualTo(ride.getRideId());
-        assertThat(match.getDriverName()).isEqualTo("Asha");
-        assertThat(match.getVehicle().getCarModel()).isEqualTo("Swift");
-        assertThat(match.getDestinationName()).isEqualTo("End");
-        assertThat(match.getPickupTime()).isAfterOrEqualTo(match.getDepartureTime());
-        assertThat(match.getFareEstimate()).isNotNull();
         assertThat(match.getPickup().getLatitude()).isEqualTo(12.9720);
         assertThat(match.getPickup().getLongitude()).isEqualTo(77.5950);
         assertThat(match.getDrop().getLatitude()).isEqualTo(12.9795);

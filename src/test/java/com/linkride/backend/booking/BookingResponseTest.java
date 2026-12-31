@@ -1,9 +1,7 @@
 package com.linkride.backend.booking;
 
-import java.time.OffsetDateTime;
-import org.locationtech.jts.geom.Point;
-import org.locationtech.jts.geom.GeometryFactory;
-import org.locationtech.jts.geom.Coordinate;
+import com.linkride.backend.college.College;
+import java.math.BigDecimal;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
 import com.linkride.backend.ride.Ride;
@@ -20,23 +18,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BookingResponseTest {
 
-    private static final Point POINT = new GeometryFactory().createPoint(new Coordinate(77.5946, 12.9716));
-
     private Booking booking(BookingStatus status) {
         User driver = new User();
         driver.setId(UUID.randomUUID());
         driver.setPhoneNumber("9000000001");
         User passenger = new User();
         passenger.setId(UUID.randomUUID());
-        passenger.setFullName("Priya");
         passenger.setPhoneNumber("9000000002");
 
         Ride ride = new Ride();
         ride.setRideId(UUID.randomUUID());
         ride.setDriver(driver);
-        ride.setPickup(new GeoPoint("A", "A", POINT));
-        ride.setDestination(new GeoPoint("B", "B", POINT));
-        ride.setDepartureTime(OffsetDateTime.now());
+        ride.setPickup(new GeoPoint("A", "A", null));
+        ride.setDestination(new GeoPoint("B", "B", null));
         ride.setRouteGeometry(new RouteGeometry(
                 List.of(new RoutePoint(12.97, 77.50, 0, 0, 0), new RoutePoint(12.97, 77.5923, 10_000, 1200, 1)),
                 10_000, 1200, BoundingBox.of(List.of(new LatLng(12.97, 77.50), new LatLng(12.97, 77.5923)))));
@@ -60,11 +54,6 @@ class BookingResponseTest {
     }
 
     @Test
-    void from_includesPassengerName() {
-        assertThat(BookingResponse.from(booking(BookingStatus.PENDING)).getPassengerName()).isEqualTo("Priya");
-    }
-
-    @Test
     void from_activeBooking_sharesBothPhoneNumbers() {
         for (BookingStatus status : List.of(BookingStatus.ACCEPTED, BookingStatus.CHECKED_IN)) {
             BookingResponse response = BookingResponse.from(booking(status));
@@ -85,5 +74,15 @@ class BookingResponseTest {
             assertThat(response.getPassengerPhone()).as(status.name()).isNull();
             assertThat(response.getRide().getDriverPhone()).as(status.name()).isNull();
         }
+    }
+
+    @Test
+    void from_usesTheCollegesOwnFareRate() {
+        Booking booking = booking(BookingStatus.PENDING);
+        College college = new College();
+        college.setFareCostPerKm(new BigDecimal("12.00"));
+        booking.getRide().getDriver().setCollege(college);
+
+        assertThat(BookingResponse.from(booking).getFareEstimate()).isEqualByComparingTo("60");
     }
 }

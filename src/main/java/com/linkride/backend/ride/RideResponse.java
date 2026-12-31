@@ -30,6 +30,7 @@ public class RideResponse {
 
     private RepeatSchedule repeatSchedule;
     private RidePreferencesDto preferences;
+    private boolean sameGenderOnly;
 
     private String routePolyline;
     private Integer estimatedDistanceMeters;
@@ -60,6 +61,7 @@ public class RideResponse {
                 .availableSeats(ride.getAvailableSeats())
                 .repeatSchedule(ride.getRepeatSchedule())
                 .preferences(preferences)
+                .sameGenderOnly(ride.isSameGenderOnly())
                 .routePolyline(ride.getRoutePolyline())
                 .estimatedDistanceMeters(ride.getEstimatedDistanceMeters())
                 .estimatedDurationSeconds(ride.getEstimatedDurationSeconds())

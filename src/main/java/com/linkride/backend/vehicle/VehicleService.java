@@ -1,7 +1,7 @@
 package com.linkride.backend.vehicle;
 
-import java.util.List;
 import java.util.Comparator;
+import java.util.List;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.repository.UserRepository;
@@ -53,59 +53,57 @@ public class VehicleService {
 
         // 2. Enforce unique number plate constraint before hitting the DB
         String normalizedPlate = request.getNumberPlate().trim().toUpperCase();
-        if (vehicleRepository.existsByNumberPlate(normalizedPlate)) {
+        Vehicle existing = vehicleRepository.findByNumberPlate(normalizedPlate).orElse(null);
+        // The owner of a rejected car may send it again; it goes back to waiting for approval.
+        boolean resubmission = existing != null && existing.getRejectionReason() != null
+                && existing.getOwner().getId().equals(ownerId);
+        if (existing != null && !resubmission) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "A vehicle with number plate '" + normalizedPlate + "' is already registered.");
         }
 
         // 3. Build and persist the Vehicle entity
-        Vehicle vehicle = new Vehicle();
+        Vehicle vehicle = resubmission ? existing : new Vehicle();
         vehicle.setOwner(owner);
-        apply(request, normalizedPlate, vehicle);
+        return save(vehicle, normalizedPlate, request);
+    }
+
+    @Transactional(readOnly = true)
+    public List<VehicleResponseDTO> mine(UUID ownerId) {
+        return vehicleRepository.findByOwnerId(ownerId).stream()
+                .sorted(Comparator.comparing(Vehicle::getCreatedAt).reversed())
+                .map(VehicleResponseDTO::from)
+                .toList();
+    }
+
+    /** Any change goes back to the college admin for approval. */
+    @Transactional
+    public VehicleResponseDTO update(UUID ownerId, UUID carId, VehicleRequestDTO request) {
+        Vehicle vehicle = vehicleRepository.findById(carId)
+                .filter(car -> car.getOwner().getId().equals(ownerId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+        String plate = request.getNumberPlate().trim().toUpperCase();
+        if (vehicleRepository.findByNumberPlate(plate).filter(other -> !other.getCarId().equals(carId)).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A vehicle with number plate '" + plate + "' is already registered.");
+        }
+        return save(vehicle, plate, request);
+    }
+
+    private VehicleResponseDTO save(Vehicle vehicle, String normalizedPlate, VehicleRequestDTO request) {
+        vehicle.setRejectionReason(null);
+        vehicle.setNumberPlate(normalizedPlate);
+        vehicle.setCarMake(request.getCarMake().trim());
+        vehicle.setCarModel(request.getCarModel().trim());
+        vehicle.setColour(request.getColour() != null ? request.getColour().trim() : null);
+        vehicle.setNoOfSeats(request.getNoOfSeats());
+        vehicle.setHasAc(request.getHasAc() != null ? request.getHasAc() : Boolean.TRUE);
         vehicle.setIsVerified(Boolean.FALSE); // Vehicles start unverified; admin verifies later
 
         Vehicle saved = vehicleRepository.save(vehicle);
 
         // 4. Map to response DTO (assetUrl is computed inside VehicleResponseDTO.from())
         return VehicleResponseDTO.from(saved);
-    }
-
-    /** The owner's cars in use, newest first. */
-    @Transactional(readOnly = true)
-    public List<VehicleResponseDTO> listMyVehicles(UUID ownerId) {
-        return vehicleRepository.findByOwnerId(ownerId).stream()
-                .filter(vehicle -> Boolean.TRUE.equals(vehicle.getIsActive()))
-                .sorted(Comparator.comparing(Vehicle::getCreatedAt).reversed())
-                .map(VehicleResponseDTO::from)
-                .toList();
-    }
-
-    /** Corrects a car that is not approved yet, and puts it back in line for review. */
-    @Transactional
-    public VehicleResponseDTO updateVehicle(UUID ownerId, UUID vehicleId, VehicleRequestDTO request) {
-        Vehicle vehicle = vehicleRepository.findById(vehicleId)
-                .filter(found -> found.getOwner().getId().equals(ownerId))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Car not found"));
-        if (Boolean.TRUE.equals(vehicle.getIsVerified())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "An approved car cannot be changed. Add a new one instead.");
-        }
-        String plate = request.getNumberPlate().trim().toUpperCase();
-        if (!plate.equals(vehicle.getNumberPlate()) && vehicleRepository.existsByNumberPlate(plate)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "A vehicle with number plate '" + plate + "' is already registered.");
-        }
-        apply(request, plate, vehicle);
-        vehicle.setRejectionReason(null);
-        return VehicleResponseDTO.from(vehicleRepository.save(vehicle));
-    }
-
-    private void apply(VehicleRequestDTO request, String plate, Vehicle vehicle) {
-        vehicle.setNumberPlate(plate);
-        vehicle.setCarMake(request.getCarMake().trim());
-        vehicle.setCarModel(request.getCarModel().trim());
-        vehicle.setColour(request.getColour() != null ? request.getColour().trim() : null);
-        vehicle.setNoOfSeats(request.getNoOfSeats());
-        vehicle.setHasAc(request.getHasAc() != null ? request.getHasAc() : Boolean.TRUE);
     }
 }

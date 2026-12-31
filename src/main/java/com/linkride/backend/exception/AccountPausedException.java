@@ -1,9 +1,12 @@
 package com.linkride.backend.exception;
 
-/** The caller's college has paused or blocked their account. */
-public class AccountPausedException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
-    public AccountPausedException() {
-        super("Your college has paused rides for this account.");
+/** 403 that the app recognises, so it can show its "account paused" screen. */
+public class AccountPausedException extends ResponseStatusException {
+
+    public AccountPausedException(String reason) {
+        super(HttpStatus.FORBIDDEN, reason);
     }
 }

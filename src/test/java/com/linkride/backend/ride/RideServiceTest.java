@@ -1,8 +1,11 @@
 package com.linkride.backend.ride;
 
+import java.time.LocalDate;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
+import com.linkride.backend.college.CampusRule;
+import com.linkride.backend.college.College;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.entity.Vehicle;
 import com.linkride.backend.location.GeoPoint;
@@ -25,6 +28,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
@@ -72,11 +76,18 @@ class RideServiceTest {
     void setUp() {
         // Real builder: it's pure decode/annotate logic, no dependencies — mocking it would just add noise.
         rideService = new RideService(rideRepository, rideWaypointRepository, userRepository, vehicleRepository,
-                routeProvider, new RouteGeometryBuilder(), bookingRepository, eventPublisher, liveRideStateStore);
+                routeProvider, new RouteGeometryBuilder(), bookingRepository, eventPublisher, liveRideStateStore,
+                new CampusRule(800));
 
         driverId = UUID.randomUUID();
         driver = new User();
         driver.setId(driverId);
+        College college = new College();
+        college.setCollegeId(UUID.randomUUID());
+        // validRequest() ends here, so it is a ride to campus.
+        college.setCampusLat(13.1986);
+        college.setCampusLng(77.7066);
+        driver.setCollege(college);
 
         vehicle = new Vehicle();
         vehicle.setNoOfSeats(4);
@@ -105,6 +116,45 @@ class RideServiceTest {
         lenient().when(rideWaypointRepository.findByRide_RideIdOrderBySequenceAsc(rideId)).thenReturn(List.of());
     }
 
+    @Test
+    void createRide_driverWithoutCollege_is403() {
+        driver.setCollege(null);
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, validRequest()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(routeProvider, never()).computeRoute(any(), any(), any());
+    }
+
+    @Test
+    void createRide_touchingCampusAtNeitherEnd_isRefused() {
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        RideCreateRequest request = validRequest();
+        request.setDestination(geoPoint(13.05, 77.65));
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(com.linkride.backend.exception.BusinessRuleViolationException.class)
+                .hasMessage("Rides must start or end at campus");
+        verify(routeProvider, never()).computeRoute(any(), any(), any());
+    }
+
+    @Test
+    void createRide_leavingAfterTheLicenceEnds_isRefused() {
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        driver.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).plusDays(1));
+        RideCreateRequest request = validRequest();
+        request.setDepartureTime(OffsetDateTime.now().plusDays(3));
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("licence");
+        verify(routeProvider, never()).computeRoute(any(), any(), any());
+    }
+
     private RideCreateRequest validRequest() {
         RideCreateRequest request = new RideCreateRequest();
         request.setPickup(geoPoint(12.9716, 77.5946));
@@ -129,37 +179,8 @@ class RideServiceTest {
     }
 
     @Test
-    void listMyRides_givesEachRideItsOwnWaypoints() {
-        Ride other = new Ride();
-        other.setRideId(UUID.randomUUID());
-        other.setDriver(driver);
-        other.setVehicle(vehicle);
-        other.setPickup(ride.getPickup());
-        other.setDestination(ride.getDestination());
-        RideWaypoint waypoint = new RideWaypoint();
-        waypoint.setRide(ride);
-        waypoint.setLocation(geoPointEntity(13.0, 77.6));
-        when(rideRepository.findByDriver_IdOrderByDepartureTimeDesc(driverId)).thenReturn(List.of(other, ride));
-        when(rideWaypointRepository.findByRide_RideIdInOrderBySequenceAsc(List.of(other.getRideId(), rideId)))
-                .thenReturn(List.of(waypoint));
-
-        List<RideResponse> rides = rideService.listMyRides(driverId);
-
-        assertThat(rides).extracting(RideResponse::getRideId).containsExactly(other.getRideId(), rideId);
-        assertThat(rides.get(0).getWaypoints()).isEmpty();
-        assertThat(rides.get(1).getWaypoints()).hasSize(1);
-    }
-
-    @Test
-    void listMyRides_noRides_returnsEmptyList() {
-        when(rideRepository.findByDriver_IdOrderByDepartureTimeDesc(driverId)).thenReturn(List.of());
-
-        assertThat(rideService.listMyRides(driverId)).isEmpty();
-    }
-
-    @Test
     void createRide_happyPath_setsBackendControlledFieldsFromVehicleAndRequest() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         RideResponse response = rideService.createRide(driverId, validRequest());
@@ -174,7 +195,7 @@ class RideServiceTest {
 
     @Test
     void createRide_routeUnroutable_stillPersistsRideWithUnroutableState() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         when(routeProvider.computeRoute(any(), any(), any()))
                 .thenReturn(RouteResult.unroutable(RouteFailureReason.ZERO_RESULTS));
@@ -192,7 +213,7 @@ class RideServiceTest {
 
     @Test
     void createRide_routeReady_persistsRouteData() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         // Google's own documented example polyline — a real encoded polyline is required now
         // that route creation also decodes it into RouteGeometry (Phase 2B.4).
@@ -209,7 +230,7 @@ class RideServiceTest {
 
     @Test
     void createRide_routeReady_populatesRouteGeometryOnPersistedEntity() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         // Google's own documented example polyline — enough to prove wiring end-to-end.
         when(routeProvider.computeRoute(any(), any(), any()))
@@ -234,7 +255,7 @@ class RideServiceTest {
 
     @Test
     void createRide_noActiveVerifiedVehicle_throws403() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> rideService.createRide(driverId, validRequest()))
@@ -244,7 +265,7 @@ class RideServiceTest {
 
     @Test
     void createRide_offeredSeatsExceedsCapacity_throwsValidationError() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         RideCreateRequest request = validRequest();
@@ -257,7 +278,7 @@ class RideServiceTest {
 
     @Test
     void createRide_pickupEqualsDestination_throwsValidationError() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
 
         RideCreateRequest request = validRequest();
@@ -270,7 +291,7 @@ class RideServiceTest {
 
     @Test
     void createRide_withWaypoints_persistsInOrder() {
-        when(vehicleRepository.findByOwnerIdAndIsActiveTrueAndIsVerifiedTrue(driverId))
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
                 .thenReturn(Optional.of(vehicle));
         when(rideWaypointRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -468,5 +489,33 @@ class RideServiceTest {
                 .hasMessageContaining("cannot be completed");
 
         verify(bookingRepository, never()).completeAllCheckedInBookingsForRide(any(UUID.class));
+    }
+
+    @Test
+    void createRide_sameGenderByADriverWithoutAGender_isRefused() {
+        lenient().when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        RideCreateRequest request = validRequest();
+        request.setSameGenderOnly(true);
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Add your gender before offering a same-gender ride");
+        verify(rideRepository, never()).save(any(Ride.class));
+    }
+
+    @Test
+    void createRide_sameGender_isKeptOnTheRide() {
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        driver.setGender("FEMALE");
+        RideCreateRequest request = validRequest();
+        request.setSameGenderOnly(true);
+
+        rideService.createRide(driverId, request);
+
+        ArgumentCaptor<Ride> saved = ArgumentCaptor.forClass(Ride.class);
+        verify(rideRepository).save(saved.capture());
+        assertThat(saved.getValue().isSameGenderOnly()).isTrue();
     }
 }

@@ -36,9 +36,9 @@ public class TripSearchRequest {
     @Min(value = 1, message = "Passenger count must be at least 1")
     private Integer passengerCount;
 
-    /** How far from the desired time a pickup may be. Leave out for the server's default. */
+    /** How many minutes either side of the chosen time a pickup may be. */
     @Min(value = 0, message = "Time tolerance must not be negative")
-    @Max(value = 720, message = "Time tolerance must not exceed 720 minutes")
+    @Max(value = 1440, message = "Time tolerance must be at most a day")
     private Integer timeToleranceMinutes;
 
     @Min(value = 0, message = "Max walk to pickup must not be negative")

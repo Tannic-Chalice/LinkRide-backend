@@ -15,6 +15,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findByRide_RideId(UUID rideId);
 
+    List<Booking> findByRide_Driver_Id(UUID driverId);
+
     /** Devtools only: every booking on any of these rides, for {@code reset()} to enumerate before deleting. */
     List<Booking> findByRide_RideIdIn(Collection<UUID> rideIds);
 
@@ -26,14 +28,14 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Query("DELETE FROM Booking b WHERE b.ride.rideId IN :rideIds")
     int deleteByRide_RideIdIn(@Param("rideIds") Collection<UUID> rideIds);
 
+    /** A cancellation the rider did not choose (suspension, report, account deletion). */
+    @Modifying
+    @Query(value = "UPDATE bookings SET system_cancelled = true WHERE booking_id = :bookingId", nativeQuery = true)
+    void markSystemCancelled(@Param("bookingId") UUID bookingId);
+
     List<Booking> findByRide_RideIdAndStatus(UUID rideId, BookingStatus status);
 
     List<Booking> findByPassenger_Id(UUID passengerId);
-
-    /** Every booking on every ride this user drives. */
-    List<Booking> findByRide_Driver_Id(UUID driverId);
-
-    List<Booking> findByRide_Driver_IdAndStatus(UUID driverId, BookingStatus status);
 
     List<Booking> findByPassenger_IdAndStatus(UUID passengerId, BookingStatus status);
 
@@ -130,4 +132,18 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
                                 com.linkride.backend.booking.BookingStatus.CHECKED_IN)
             """)
     List<Booking> findBoardingCandidatesForRide(@Param("rideId") UUID rideId);
+
+    /**
+     * Everyone who may be in the car, for SOS and trip links. Includes {@code NO_SHOW}: that is the
+     * driver's word, and taking it would let a driver silence someone sitting next to them.
+     */
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.ride.rideId = :rideId
+              AND b.status IN (com.linkride.backend.booking.BookingStatus.ACCEPTED,
+                                com.linkride.backend.booking.BookingStatus.CHECKED_IN,
+                                com.linkride.backend.booking.BookingStatus.COMPLETED,
+                                com.linkride.backend.booking.BookingStatus.NO_SHOW)
+            """)
+    List<Booking> findRidersForSafety(@Param("rideId") UUID rideId);
 }

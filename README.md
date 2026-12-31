@@ -26,8 +26,6 @@ The backend has shipped end-to-end, phase by phase:
 | Discovery / Matching | Coarse pre-filtering, spatial corridor computation, multi-criteria scoring, and ranking (`discovery/` package) — see [`docs/algo_logic.md`](docs/algo_logic.md) |
 | Booking | Passenger requests a seat, driver accepts/declines, concurrency-safe seat accounting (`booking/` package) |
 | Boarding | QR-code and driver-assisted OTP check-in at pickup, boarding-state tracking (`boarding/` package) |
-| Accounts & Support | Own profile, password reset, confirmation emails, login renewal, ratings, reports to the college admin, paused accounts (`account/`, `rating/`, `report/`) |
-| College & Admin | College and campus settings, campus-only rides, car reviews and account actions for admins (`college/`, `admin/`) |
 | Platform Hardening | Global error envelope, request correlation IDs, environment profiles, rate limiting, OpenAPI docs, health endpoints — see [`docs/phase-5-platform-hardening.md`](docs/phase-5-platform-hardening.md) |
 
 Full endpoint-by-endpoint contracts (request/response shapes, error codes) live in [`docs/api.md`](docs/api.md) — that file is the source of truth for the API surface and is kept up to date whenever an endpoint changes.
@@ -62,23 +60,6 @@ SUPABASE_JWT_SECRET=
 SUPABASE_URL=
 SUPABASE_PUBLISHABLE_KEY=
 GOOGLE_MAPS_API_KEY=
-```
-
-Optional settings:
-
-| Setting | Meaning |
-|---|---|
-| `COLLEGE_EMAIL_DOMAIN` | Who may sign up. Default `rvce.edu.in`; blank allows any address |
-| `PUBLIC_URL` | Where phones and browsers reach this server. Default `http://localhost:8080`. Add `<PUBLIC_URL>/api/v1/auth/reset-password` to the redirect URLs in Supabase Auth, or password reset links will not open |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Mail server for boarding codes. Without `SMTP_HOST` the codes are only written to the log |
-
-### Approving cars and making an admin
-
-Riders can only book cars that are approved. Until there is an admin website, use the `/api/v1/admin/**` endpoints as an admin, or the database:
-
-```sql
-UPDATE vehicles SET is_verified = true, rejection_reason = NULL WHERE number_plate = 'KA04BS1234';
-UPDATE users SET role = 'ADMIN' WHERE college_email = 'someone@rvce.edu.in';
 ```
 
 New Spring properties added to `.env` need dotted keys matching `application.properties` placeholders (e.g. `linkride.devtools.enabled=true`), not `SCREAMING_SNAKE_CASE` — relaxed binding only kicks in for properties Spring already knows about.
@@ -126,11 +107,6 @@ src/main/java/com/linkride/backend/
 ├── discovery/        # Passenger search: pre-filtering, corridor matching, scoring, ranking
 ├── booking/          # Booking lifecycle & ride-seat concurrency
 ├── boarding/         # QR / OTP check-in
-├── account/          # Own profile
-├── rating/           # Riders and drivers rate each other
-├── report/           # Reports to the college admin
-├── college/          # College name, email domain and campus
-├── admin/            # Car reviews, reports and paused accounts
 ├── devtools/         # Demo data seeder & scenario runner (dev-only)
 ├── config, filter, exception  # Security, JWT auth, correlation IDs, rate limiting, global error handling
 └── db/migration/      # Flyway SQL migrations (schema source of truth)

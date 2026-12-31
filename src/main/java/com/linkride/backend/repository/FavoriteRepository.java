@@ -23,6 +23,8 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
     /** Counts a user's total favourites to enforce the {@code maxFavorites} cap. */
     long countByUser_Id(UUID userId);
 
+    void deleteByUser_Id(UUID userId);
+
     /**
      * Checks whether a user already has a favourite of the given type.
      * Used to enforce the one-HOME / one-WORK business rule before the DB

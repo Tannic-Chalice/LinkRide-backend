@@ -41,6 +41,9 @@ class JwtAuthFilterTest {
     @Mock
     private FilterChain filterChain;
 
+    @Mock
+    private com.linkride.backend.account.AccountStatus accountStatus;
+
     private JwtAuthFilter filter;
 
     @AfterEach
@@ -50,7 +53,7 @@ class JwtAuthFilterTest {
 
     @Test
     void invalidToken_writesStandardErrorEnvelopeWithCorrelationId() throws Exception {
-        filter = new JwtAuthFilter(jwtService, objectMapper);
+        filter = new JwtAuthFilter(jwtService, objectMapper, accountStatus);
         MDC.put(CorrelationIdFilter.MDC_KEY, "trace-abc");
 
         when(request.getHeader("Authorization")).thenReturn("Bearer bad.token.here");
@@ -77,12 +80,14 @@ class JwtAuthFilterTest {
 
     @Test
     void validToken_continuesTheChainWithoutWritingAResponse() throws Exception {
-        filter = new JwtAuthFilter(jwtService, objectMapper);
+        filter = new JwtAuthFilter(jwtService, objectMapper, accountStatus);
 
         when(request.getHeader("Authorization")).thenReturn("Bearer good.token.here");
         Claims claims = org.mockito.Mockito.mock(Claims.class);
         when(claims.getSubject()).thenReturn("11111111-1111-1111-1111-111111111111");
         when(jwtService.validateAndExtractClaims("good.token.here")).thenReturn(claims);
+        when(accountStatus.accepts(java.util.UUID.fromString("11111111-1111-1111-1111-111111111111"), null))
+                .thenReturn(true);
 
         filter.doFilter(request, response, filterChain);
 
@@ -91,8 +96,23 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void tokenOfADeletedOrSignedOutAccount_is401() throws Exception {
+        filter = new JwtAuthFilter(jwtService, objectMapper, accountStatus);
+        when(request.getHeader("Authorization")).thenReturn("Bearer old.token.here");
+        Claims claims = org.mockito.Mockito.mock(Claims.class);
+        when(claims.getSubject()).thenReturn("11111111-1111-1111-1111-111111111111");
+        when(jwtService.validateAndExtractClaims("old.token.here")).thenReturn(claims);
+        when(response.getWriter()).thenReturn(new PrintWriter(new StringWriter()));
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verifyNoInteractions(filterChain);
+    }
+
+    @Test
     void noAuthorizationHeader_passesThroughUntouched() throws Exception {
-        filter = new JwtAuthFilter(jwtService, objectMapper);
+        filter = new JwtAuthFilter(jwtService, objectMapper, accountStatus);
 
         when(request.getHeader("Authorization")).thenReturn(null);
 

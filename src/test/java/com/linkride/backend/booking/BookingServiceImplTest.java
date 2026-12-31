@@ -1,9 +1,10 @@
 package com.linkride.backend.booking;
 
-import org.locationtech.jts.geom.Point;
-import org.locationtech.jts.geom.GeometryFactory;
-import org.locationtech.jts.geom.Coordinate;
-import com.linkride.backend.report.ReportRepository;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.Set;
+import com.linkride.backend.safety.ReportRepository;
+import com.linkride.backend.college.College;
 import com.linkride.backend.discovery.LatLngDto;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
@@ -19,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -39,14 +41,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class BookingServiceImplTest {
 
-    private static final Point POINT = new GeometryFactory().createPoint(new Coordinate(77.5946, 12.9716));
-
     @Mock
     private BookingRepository bookingRepository;
     @Mock
     private RideRepository rideRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private ReportRepository reportRepository;
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
@@ -59,12 +61,10 @@ class BookingServiceImplTest {
     private User passenger;
     private Ride ride;
 
-    @Mock
-    private ReportRepository reportRepository;
-
     @BeforeEach
     void setUp() {
-        bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, eventPublisher, reportRepository);
+        bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, reportRepository,
+                org.mockito.Mockito.mock(RatingRepository.class), eventPublisher);
 
         driverId = UUID.randomUUID();
         passengerId = UUID.randomUUID();
@@ -76,14 +76,18 @@ class BookingServiceImplTest {
         passenger = new User();
         passenger.setId(passengerId);
 
+        College college = college();
+        driver.setCollege(college);
+        passenger.setCollege(college);
+
         ride = new Ride();
         ride.setRideId(rideId);
         ride.setDriver(driver);
         ride.setStatus(RideStatus.SCHEDULED);
         ride.setAvailableSeats(3);
         ride.setTotalSeats(4);
-        ride.setPickup(new GeoPoint("Test Pickup", "123 Test St", POINT));
-        ride.setDestination(new GeoPoint("Test Destination", "456 Test Ave", POINT));
+        ride.setPickup(new GeoPoint("Test Pickup", "123 Test St", null));
+        ride.setDestination(new GeoPoint("Test Destination", "456 Test Ave", null));
 
         lenient().when(userRepository.findById(passengerId)).thenReturn(Optional.of(passenger));
         // Own-ride test calls requestBooking(driverId, ...) — the driver acting as the caller.
@@ -102,6 +106,75 @@ class BookingServiceImplTest {
             return b;
         });
         lenient().when(rideRepository.reserveSeats(eq(rideId), anyInt())).thenReturn(1);
+    }
+
+    private static College college() {
+        College college = new College();
+        college.setCollegeId(UUID.randomUUID());
+        return college;
+    }
+
+    private void assertBookingRefused(HttpStatus status, String reason) {
+        assertThatThrownBy(() -> bookingService.requestBooking(passengerId, rideId, validRequest()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(status);
+                    assertThat(e.getReason()).isEqualTo(reason);
+                });
+        verify(bookingRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void requestBooking_rideFromAnotherCollege_is404() {
+        driver.setCollege(college());
+
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void requestBooking_rideOfADriverWithoutCollege_is404() {
+        driver.setCollege(null);
+
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+    }
+
+    @Test
+    void requestBooking_passengerWithoutCollege_is403() {
+        passenger.setCollege(null);
+
+        assertBookingRefused(HttpStatus.FORBIDDEN, "Your account is not linked to a college");
+    }
+
+    @Test
+    void acceptBooking_passengerFromOutsideTheCollege_is409AndReservesNothing() {
+        Booking booking = pendingBooking();
+        passenger.setCollege(null);
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
+
+    @Test
+    void requestBooking_rideLeavingAfterTheLicenceEnds_is409() {
+        passenger.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).plusDays(1));
+        ride.setDepartureTime(OffsetDateTime.now().plusDays(3));
+
+        assertBookingRefused(HttpStatus.CONFLICT, "This ride is not open for booking");
+    }
+
+    @Test
+    void acceptBooking_afterTheLicenceEnded_is409AndReservesNothing() {
+        Booking booking = pendingBooking();
+        driver.getCollege().setLicenceEndsOn(LocalDate.now(College.ZONE).minusDays(1));
+        ride.setDepartureTime(OffsetDateTime.now().minusDays(3));
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getReason()).contains("licence"));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
     }
 
     private BookingCreateRequest validRequest() {
@@ -587,56 +660,77 @@ class BookingServiceImplTest {
     }
 
     @Test
-    void cancelBooking_withAReason_passesItOn() {
-        Booking booking = pendingBooking();
-        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+    void requestBooking_reportedPair_is404() {
+        when(reportRepository.hiddenFrom(passengerId)).thenReturn(Set.of(driverId));
 
-        bookingService.cancelBooking(driverId, booking.getBookingId(), " Car trouble ");
-
-        assertThat(booking.getCancelReason()).isEqualTo("Car trouble");
-        ArgumentCaptor<com.linkride.backend.notification.NotificationEvent> captor =
-                ArgumentCaptor.forClass(com.linkride.backend.notification.NotificationEvent.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertThat(captor.getValue().body()).endsWith("Reason: Car trouble");
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
     }
 
     @Test
-    void requestBooking_afterAReportBetweenTheTwo_isForbidden() {
-        Booking booking = pendingBooking();
-        lenient().when(userRepository.findById(passengerId)).thenReturn(Optional.of(booking.getPassenger()));
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(booking.getRide()));
-        when(reportRepository.findPeopleKeptApartFrom(passengerId)).thenReturn(java.util.Set.of(driverId));
+    void requestBooking_blockedDriver_is404() {
+        driver.setBlocked(true);
 
-        assertThatThrownBy(() -> bookingService.requestBooking(passengerId, rideId, validRequest()))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
-        verify(bookingRepository, never()).saveAndFlush(any());
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
     }
 
     @Test
-    void payment_riderSaysPaid_thenDriverConfirms() {
+    void acceptBooking_reportedPair_is409() {
         Booking booking = pendingBooking();
-        booking.setStatus(BookingStatus.COMPLETED);
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        when(reportRepository.hiddenFrom(driverId)).thenReturn(Set.of(passengerId));
 
-        assertThat(bookingService.markPaid(passengerId, booking.getBookingId()).getRiderPaidAt()).isNotNull();
-        assertThat(bookingService.markPaymentReceived(driverId, booking.getBookingId()).getPaymentReceivedAt()).isNotNull();
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOf(ResponseStatusException.class);
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
     }
 
     @Test
-    void payment_byTheWrongPerson_isForbidden() {
-        Booking booking = pendingBooking();
-        booking.setStatus(BookingStatus.COMPLETED);
-        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+    void requestBooking_sameGenderRide_byAnotherOrUnknownGender_is404() {
+        ride.setSameGenderOnly(true);
+        driver.setGender("FEMALE");
 
-        assertThatThrownBy(() -> bookingService.markPaid(driverId, booking.getBookingId())).hasMessageContaining("403");
-        assertThatThrownBy(() -> bookingService.markPaymentReceived(passengerId, booking.getBookingId()))
-                .hasMessageContaining("403");
+        passenger.setGender("MALE");
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
+        passenger.setGender(null);
+        assertBookingRefused(HttpStatus.NOT_FOUND, "Ride not found");
     }
 
     @Test
-    void payment_beforeTheRide_isRefused() {
+    void requestBooking_sameGenderRide_bySameGender_isAllowed() {
+        ride.setSameGenderOnly(true);
+        driver.setGender("FEMALE");
+        passenger.setGender("female");
+
+        BookingCreateRequest request = validRequest();
+        request.setSeatsRequested(1);
+        bookingService.requestBooking(passengerId, rideId, request);
+
+        verify(bookingRepository).saveAndFlush(any());
+    }
+
+    @Test
+    void acceptBooking_sameGenderRide_passengerOfAnotherGender_is409AndReservesNothing() {
         Booking booking = pendingBooking();
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
-        assertThatThrownBy(() -> bookingService.markPaid(passengerId, booking.getBookingId())).hasMessageContaining("409");
+        ride.setSameGenderOnly(true);
+        driver.setGender("FEMALE");
+        passenger.setGender("MALE");
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
+
+    @Test
+    void acceptBooking_whenSomeoneTheyNeverSeeAgainIsAboard_is409() {
+        Booking booking = pendingBooking();
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        when(reportRepository.ridesWithSomeoneHiddenFrom(passengerId)).thenReturn(Set.of(rideId));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
     }
 }

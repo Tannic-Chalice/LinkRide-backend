@@ -83,14 +83,10 @@ public class Booking {
     @Column(name = "cancelled_by")
     private CancelInitiator cancelledBy;
 
-    @Column(name = "cancel_reason")
-    private String cancelReason;
-
-    /** When the rider said they paid. LinkRide itself moves no money. */
+    /** When the rider said they paid, and when the driver said it arrived. LinkRide moves no money. */
     @Column(name = "rider_paid_at")
     private OffsetDateTime riderPaidAt;
 
-    /** When the driver said the money arrived. */
     @Column(name = "payment_received_at")
     private OffsetDateTime paymentReceivedAt;
 

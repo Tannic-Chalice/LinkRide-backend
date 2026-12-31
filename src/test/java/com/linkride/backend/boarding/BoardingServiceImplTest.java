@@ -1,8 +1,5 @@
 package com.linkride.backend.boarding;
 
-import org.locationtech.jts.geom.Point;
-import org.locationtech.jts.geom.GeometryFactory;
-import org.locationtech.jts.geom.Coordinate;
 import com.linkride.backend.booking.Booking;
 import com.linkride.backend.booking.BookingRepository;
 import com.linkride.backend.booking.BookingStatus;
@@ -41,8 +38,6 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class BoardingServiceImplTest {
-
-    private static final Point POINT = new GeometryFactory().createPoint(new Coordinate(77.5946, 12.9716));
 
     @Mock
     private BoardingTokenRepository boardingTokenRepository;
@@ -89,8 +84,8 @@ class BoardingServiceImplTest {
         ride.setRideId(rideId);
         ride.setDriver(driver);
         ride.setStatus(RideStatus.SCHEDULED);
-        ride.setPickup(new GeoPoint("Test Pickup", "123 Test St", POINT));
-        ride.setDestination(new GeoPoint("Test Destination", "456 Test Ave", POINT));
+        ride.setPickup(new GeoPoint("Test Pickup", "123 Test St", null));
+        ride.setDestination(new GeoPoint("Test Destination", "456 Test Ave", null));
 
         booking = new Booking();
         booking.setBookingId(bookingId);
