@@ -47,6 +47,10 @@ public class CandidateGenerationServiceImpl implements CandidateGenerationServic
         TripSearchRequest request = context.getRequest();
         OffsetDateTime desiredDeparture = request.getDesiredDepartureTime();
         int windowMinutes = matchingProperties.getDepartureWindowMinutes();
+        if (request.getTimeToleranceMinutes() != null) {
+            windowMinutes += Math.max(0,
+                    request.getTimeToleranceMinutes() - matchingProperties.getPickupTimeToleranceMinutes());
+        }
 
         List<Ride> rides = rideRepository.findCandidatesForSearch(
                 request.getPassengerCount(),

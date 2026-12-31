@@ -48,17 +48,21 @@ public class MatchValidationServiceImpl implements MatchValidationService {
     public List<CorridorMatchCandidate> validate(PassengerSearchContext context, List<CorridorMatchCandidate> candidates) {
         int passengerCount = context.getRequest().getPassengerCount();
         OffsetDateTime desiredDeparture = context.getRequest().getDesiredDepartureTime();
+        int toleranceMinutes = context.getRequest().getTimeToleranceMinutes() != null
+                ? context.getRequest().getTimeToleranceMinutes()
+                : matchingProperties.getPickupTimeToleranceMinutes();
 
         List<CorridorMatchCandidate> results = new ArrayList<>();
         for (CorridorMatchCandidate candidate : candidates) {
-            if (isValid(candidate, passengerCount, desiredDeparture)) {
+            if (isValid(candidate, passengerCount, desiredDeparture, toleranceMinutes) {
                 results.add(candidate);
             }
         }
         return results;
     }
 
-    private boolean isValid(CorridorMatchCandidate candidate, int passengerCount, OffsetDateTime desiredDeparture) {
+    private boolean isValid(CorridorMatchCandidate candidate, int passengerCount, OffsetDateTime desiredDeparture,
+                            int toleranceMinutes) {
         Ride ride = candidate.ride();
         RouteGeometry driverGeometry = ride.getRouteGeometry();
         NearestPointOnRoute pickup = candidate.pickup();
@@ -74,13 +78,14 @@ public class MatchValidationServiceImpl implements MatchValidationService {
             return false;
         }
 
-        return withinPickupTimeWindow(ride, driverGeometry, pickup, desiredDeparture);
+        return withinPickupTimeWindow(ride, driverGeometry, pickup, desiredDeparture, toleranceMinutes);
     }
 
     private boolean withinPickupTimeWindow(
-            Ride ride, RouteGeometry driverGeometry, NearestPointOnRoute pickup, OffsetDateTime desiredDeparture) {
+            Ride ride, RouteGeometry driverGeometry, NearestPointOnRoute pickup, OffsetDateTime desiredDeparture,
+            int toleranceMinutes) {
         long diffMinutes = RouteEtaCalculator.minutesOffsetFromEta(
                 desiredDeparture, ride.getDepartureTime(), driverGeometry, pickup.cumulativeDistanceMeters());
-        return diffMinutes <= matchingProperties.getPickupTimeToleranceMinutes();
+        return diffMinutes <= toleranceMinutes;
     }
 }
