@@ -120,6 +120,11 @@ public class GlobalExceptionHandler {
      * the dispatcher entirely and are handled separately by
      * {@link com.linkride.backend.config.RestAccessDeniedHandler}, on the same envelope.
      */
+    @ExceptionHandler(AccountPausedException.class)
+    public ResponseEntity<ErrorResponse> handleAccountPaused(AccountPausedException e, HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN, "ACCOUNT_PAUSED", e.getMessage(), request, null);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException e, HttpServletRequest request) {
         return build(HttpStatus.FORBIDDEN, "ACCESS_DENIED",
