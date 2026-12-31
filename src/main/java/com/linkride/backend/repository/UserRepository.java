@@ -10,6 +10,10 @@ import java.util.UUID;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, UUID> {
+    boolean existsByPhoneNumber(String phoneNumber);
+
+    boolean existsByCollegeEmail(String collegeEmail);
+
     Optional<User> findByCollegeEmail(String collegeEmail);
 
     /** Devtools only: finds every seeded user by their {@code @<seedEmailDomain>} marker suffix, for {@code reset()}. */

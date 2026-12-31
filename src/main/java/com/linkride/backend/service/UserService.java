@@ -1,5 +1,7 @@
 package com.linkride.backend.service;
 
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -64,6 +66,13 @@ public class UserService {
     public AuthResponse registerUser(SignupRequest request) {
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("Passwords do not match");
+        }
+        // Checked before Supabase creates the login, which would otherwise be left without a profile.
+        if (userRepository.existsByCollegeEmail(request.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This email already has an account. Log in instead.");
+        }
+        if (userRepository.existsByPhoneNumber(request.getPhone())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another account already uses that phone number");
         }
         
         // 1. Register with Supabase Auth API
