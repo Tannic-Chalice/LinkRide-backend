@@ -62,12 +62,7 @@ public class VehicleService {
         // 3. Build and persist the Vehicle entity
         Vehicle vehicle = new Vehicle();
         vehicle.setOwner(owner);
-        vehicle.setNumberPlate(normalizedPlate);
-        vehicle.setCarMake(request.getCarMake().trim());
-        vehicle.setCarModel(request.getCarModel().trim());
-        vehicle.setColour(request.getColour() != null ? request.getColour().trim() : null);
-        vehicle.setNoOfSeats(request.getNoOfSeats());
-        vehicle.setHasAc(request.getHasAc() != null ? request.getHasAc() : Boolean.TRUE);
+        apply(request, normalizedPlate, vehicle);
         vehicle.setIsVerified(Boolean.FALSE); // Vehicles start unverified; admin verifies later
 
         Vehicle saved = vehicleRepository.save(vehicle);
@@ -84,5 +79,33 @@ public class VehicleService {
                 .sorted(Comparator.comparing(Vehicle::getCreatedAt).reversed())
                 .map(VehicleResponseDTO::from)
                 .toList();
+    }
+
+    /** Corrects a car that is not approved yet, and puts it back in line for review. */
+    @Transactional
+    public VehicleResponseDTO updateVehicle(UUID ownerId, UUID vehicleId, VehicleRequestDTO request) {
+        Vehicle vehicle = vehicleRepository.findById(vehicleId)
+                .filter(found -> found.getOwner().getId().equals(ownerId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Car not found"));
+        if (Boolean.TRUE.equals(vehicle.getIsVerified())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An approved car cannot be changed. Add a new one instead.");
+        }
+        String plate = request.getNumberPlate().trim().toUpperCase();
+        if (!plate.equals(vehicle.getNumberPlate()) && vehicleRepository.existsByNumberPlate(plate)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A vehicle with number plate '" + plate + "' is already registered.");
+        }
+        apply(request, plate, vehicle);
+        vehicle.setRejectionReason(null);
+        return VehicleResponseDTO.from(vehicleRepository.save(vehicle));
+    }
+
+    private void apply(VehicleRequestDTO request, String plate, Vehicle vehicle) {
+        vehicle.setNumberPlate(plate);
+        vehicle.setCarMake(request.getCarMake().trim());
+        vehicle.setCarModel(request.getCarModel().trim());
+        vehicle.setColour(request.getColour() != null ? request.getColour().trim() : null);
+        vehicle.setNoOfSeats(request.getNoOfSeats());
+        vehicle.setHasAc(request.getHasAc() != null ? request.getHasAc() : Boolean.TRUE);
     }
 }

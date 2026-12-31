@@ -2,6 +2,8 @@ package com.linkride.backend.vehicle;
 
 import java.util.UUID;
 import java.util.List;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.security.core.Authentication;
 import jakarta.validation.Valid;
@@ -37,5 +39,12 @@ public class VehicleController {
     @GetMapping("/mine")
     public List<VehicleResponseDTO> listMyVehicles(Authentication authentication) {
         return vehicleService.listMyVehicles(UUID.fromString(authentication.getName()));
+    }
+
+    @PutMapping("/{vehicleId}")
+    public VehicleResponseDTO updateVehicle(@PathVariable UUID vehicleId,
+                                            @Valid @RequestBody VehicleRequestDTO request,
+                                            Authentication authentication) {
+        return vehicleService.updateVehicle(UUID.fromString(authentication.getName()), vehicleId, request);
     }
 }
