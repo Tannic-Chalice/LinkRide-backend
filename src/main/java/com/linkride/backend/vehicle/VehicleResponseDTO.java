@@ -21,6 +21,9 @@ public class VehicleResponseDTO {
     private Integer noOfSeats;
     private Boolean hasAc;
     private Boolean isVerified;
+    /** PENDING, APPROVED or REJECTED. */
+    private String reviewStatus;
+    private String rejectionReason;
     private OffsetDateTime createdAt;
 
     /**
@@ -51,6 +54,9 @@ public class VehicleResponseDTO {
                 .noOfSeats(vehicle.getNoOfSeats())
                 .hasAc(vehicle.getHasAc())
                 .isVerified(vehicle.getIsVerified())
+                .reviewStatus(Boolean.TRUE.equals(vehicle.getIsVerified()) ? "APPROVED"
+                        : vehicle.getRejectionReason() != null ? "REJECTED" : "PENDING")
+                .rejectionReason(vehicle.getRejectionReason())
                 .createdAt(vehicle.getCreatedAt())
                 .assetUrl(assetUrl)
                 .build();
