@@ -34,6 +34,10 @@ import org.testcontainers.utility.DockerImageName;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
@@ -132,6 +136,15 @@ class AppApiTest {
 
         assertThat(send(null, HttpMethod.POST, "/api/v1/auth/resend-confirmation",
                 Map.of("email", "new@rvce.edu.in")).getStatusCode().value()).isEqualTo(204);
+    }
+
+    @Test
+    void tellsSomeoneWhoAlreadyHasAnAccountToLogIn() {
+        ResponseEntity<JsonNode> signup = send(null, HttpMethod.POST, "/api/v1/auth/signup", Map.of(
+                "name", "Again", "phone", "9876543210", "email", "again@rvce.edu.in",
+                "password", "password1", "confirmPassword", "password1", "acceptedTermsVersion", "1"));
+        assertThat(signup.getStatusCode().value()).isEqualTo(409);
+        assertThat(signup.getBody().get("message").asText()).isEqualTo("You already have an account. Log in instead.");
     }
 
     @Test
@@ -250,6 +263,8 @@ class AppApiTest {
         assertThat(match.get("driverName").asText()).isEqualTo("Priya");
         assertThat(match.get("driverRating").isNull()).isTrue();
         assertThat(match.get("vehicle").get("carModel").asText()).isEqualTo("Swift");
+        // Riders see the car, never the owner's email.
+        assertThat(match.get("vehicle").has("ownerEmail")).isFalse();
         assertThat(match.get("originName").asText()).isEqualTo("Start");
         assertThat(match.get("destinationName").asText()).isEqualTo("Campus");
         assertThat(match.get("availableSeats").asInt()).isEqualTo(3);
@@ -337,6 +352,77 @@ class AppApiTest {
                 .getStatusCode().value()).isEqualTo(400);
     }
 
+    @Test
+    void letsTheAdminWebsiteCallFromABrowser_andNoOtherSite() throws Exception {
+        assertThat(preflight("http://localhost:5173").headers().firstValue("Access-Control-Allow-Origin"))
+                .contains("http://localhost:5173");
+
+        HttpResponse<Void> stranger = preflight("https://somewhere-else.example");
+        assertThat(stranger.statusCode()).isEqualTo(403);
+        assertThat(stranger.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+    }
+
+    @Test
+    void showsAnAdminWhoOwnsACar_andHowTheReportedStudentStands() {
+        String driver = newUser("Reported");
+        String rider = newUser("Reporter");
+        String admin = newUser("Checker");
+        makeAdmin(admin);
+        verifiedCar(driver);
+        jdbc.update("UPDATE vehicles SET is_verified = false WHERE owner_id = ?::uuid", driver);
+
+        JsonNode waiting = ok(send(admin, HttpMethod.GET, "/api/v1/admin/vehicles", null));
+        assertThat(waiting.findValuesAsText("ownerEmail")).contains("reported@rvce.edu.in");
+
+        String carId = "";
+        for (JsonNode car : waiting) {
+            if (car.get("ownerId").asText().equals(driver)) {
+                carId = car.get("carId").asText();
+            }
+        }
+        ok(send(admin, HttpMethod.POST, "/api/v1/admin/vehicles/" + carId + "/approve", null));
+        String rideId = ok(send(driver, HttpMethod.POST, "/api/v1/rides", Map.of(
+                "pickup", place("Start", CAMPUS_LAT, 77.4652),
+                "destination", place("Campus", CAMPUS_LAT, CAMPUS_LNG),
+                "departureTime", OffsetDateTime.now().plusHours(2).toString(), "offeredSeats", 2)))
+                .get("rideId").asText();
+        String bookingId = ok(send(rider, HttpMethod.POST, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 1, "pickup", place("Gate", CAMPUS_LAT, 77.4700),
+                "drop", place("Campus", CAMPUS_LAT, CAMPUS_LNG)))).get("bookingId").asText();
+        ok(send(rider, HttpMethod.POST, "/api/v1/reports",
+                Map.of("bookingId", bookingId, "reason", "RUDE", "details", "Shouted")));
+
+        String report = "";
+        for (JsonNode each : ok(send(admin, HttpMethod.GET, "/api/v1/admin/reports", null))) {
+            if (each.get("reportedId").asText().equals(driver)) {
+                report = "/api/v1/admin/reports/" + each.get("reportId").asText();
+            }
+        }
+        assertThat(ok(send(admin, HttpMethod.GET, report, null)).get("reportedStatus").asText())
+                .isEqualTo("ACTIVE");
+
+        ok(send(admin, HttpMethod.POST, "/api/v1/admin/students/" + driver + "/suspend",
+                Map.of("until", OffsetDateTime.now().plusDays(7).toString())));
+        JsonNode suspended = ok(send(admin, HttpMethod.GET, report, null));
+        assertThat(suspended.get("reportedStatus").asText()).isEqualTo("SUSPENDED");
+        assertThat(suspended.get("reportedSuspendedUntil").isNull()).isFalse();
+    }
+
+    private HttpResponse<Void> preflight(String origin) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(rest.getRootUri() + "/api/v1/admin/stats"))
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "authorization")
+                .build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding());
+    }
+
+    private void makeAdmin(String userId) {
+        jdbc.update("INSERT INTO college_admins (user_id, college_id, is_owner) "
+                + "SELECT id, college_id, true FROM users WHERE id = ?::uuid", userId);
+    }
+
     private Map<String, Object> searchBody(OffsetDateTime time, int tolerance) {
         return Map.of("origin", place("Home", CAMPUS_LAT, 77.4700),
                 "destination", place("Campus", CAMPUS_LAT, CAMPUS_LNG),
@@ -413,6 +499,9 @@ class AppApiTest {
                 } else if (path.startsWith("/auth/v1/token?grant_type=password")) {
                     status = 400;
                     reply = "{\"error_code\":\"email_not_confirmed\"}";
+                } else if (path.startsWith("/auth/v1/signup")) {
+                    status = 422;
+                    reply = "{\"error_code\":\"user_already_exists\",\"msg\":\"User already registered\"}";
                 } else if (path.startsWith("/geocode")) {
                     reply = "{\"status\":\"OK\",\"results\":[{\"formatted_address\":"
                             + "\"Nagarbhavi Circle, Bengaluru, Karnataka\","

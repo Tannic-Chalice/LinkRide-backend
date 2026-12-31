@@ -1,6 +1,7 @@
 package com.linkride.backend.vehicle;
 
 import com.linkride.backend.entity.Vehicle;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;
 import lombok.Data;
 
@@ -14,6 +15,9 @@ public class VehicleResponseDTO {
     private UUID carId;
     private UUID ownerId;
     private String ownerName;
+    /** Only filled in for the college admin's approval queue: riders must never see it. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String ownerEmail;
     private String numberPlate;
     private String carMake;
     private String carModel;

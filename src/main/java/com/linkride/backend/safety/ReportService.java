@@ -95,11 +95,17 @@ public class ReportService {
         Report report = ownCollegeReport(adminId, reportId);
         Booking booking = bookingRepository.findById(report.getBookingId()).orElseThrow(ReportService::noSuchBooking);
         Ride ride = booking.getRide();
+        // Null once the reported account no longer exists.
+        StudentSummary reported = userRepository.findById(report.getReportedId())
+                .map(StudentSummary::from)
+                .orElse(null);
         return new ReportDetail(summary(report), report.getReason(),
                 new ReportDetail.Trip(ride.getRideId(), GeoPoints.toDto(ride.getPickup()),
                         GeoPoints.toDto(ride.getDestination()), ride.getDepartureTime(), ride.getStatus(),
                         booking.getStatus()),
-                report.getClosedAt());
+                report.getClosedAt(),
+                reported == null ? null : reported.status(),
+                reported == null ? null : reported.suspendedUntil());
     }
 
     @Transactional

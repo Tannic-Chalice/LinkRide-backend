@@ -138,6 +138,11 @@ public class UserService {
         ResponseEntity<JsonNode> response;
         try {
             response = restTemplate.postForEntity(url, entity, JsonNode.class);
+        } catch (HttpClientErrorException e) {
+            if (e.getResponseBodyAsString().contains("user_already_exists")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have an account. Log in instead.");
+            }
+            throw new RuntimeException("Failed to register with Supabase: " + e.getMessage());
         } catch (Exception e) {
             throw new RuntimeException("Failed to register with Supabase: " + e.getMessage());
         }

@@ -24,7 +24,11 @@ public class VehicleApprovalService {
     @Transactional(readOnly = true)
     public List<VehicleResponseDTO> pending(UUID adminId) {
         return vehicleRepository.findPendingForCollege(adminAccess.collegeOf(adminId)).stream()
-                .map(VehicleResponseDTO::from)
+                .map(vehicle -> {
+                    VehicleResponseDTO car = VehicleResponseDTO.from(vehicle);
+                    car.setOwnerEmail(vehicle.getOwner().getCollegeEmail());
+                    return car;
+                })
                 .toList();
     }
 
