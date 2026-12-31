@@ -38,5 +38,12 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
      * Used to enforce unique number plate constraint at the service level
      * before attempting a DB insert, allowing us to return a clean 409 Conflict.
      */
+    @Query("""
+            SELECT v FROM Vehicle v JOIN FETCH v.owner
+            WHERE v.isActive = true AND v.isVerified = false AND v.rejectionReason IS NULL
+            ORDER BY v.createdAt
+            """)
+    List<Vehicle> findWaitingForReview();
+
     boolean existsByNumberPlate(String numberPlate);
 }
