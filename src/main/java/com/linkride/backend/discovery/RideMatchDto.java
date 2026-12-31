@@ -1,5 +1,17 @@
 package com.linkride.backend.discovery;
 
+import java.time.OffsetDateTime;
+import java.math.BigDecimal;
+import com.linkride.backend.vehicle.VehicleResponseDTO;
+import com.linkride.backend.route.geometry.RouteGeometry;
+import com.linkride.backend.route.geometry.RouteEtaCalculator;
+import com.linkride.backend.route.geometry.NearestPointOnRoute;
+import com.linkride.backend.route.geometry.GeoMath;
+import com.linkride.backend.ride.RidePreferencesDto;
+import com.linkride.backend.ride.Ride;
+import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.booking.FareSettings;
+import com.linkride.backend.booking.FareCalculator;
 import com.linkride.backend.discovery.ranking.RankedMatchCandidate;
 import com.linkride.backend.discovery.scoring.ScoredMatchCandidate;
 import lombok.Builder;
@@ -34,10 +46,47 @@ public class RideMatchDto {
     private double timeWindowOffsetMinutes;
     private double score;
     private boolean paretoOptimal;
+    private String driverName;
+    private BigDecimal driverRating;
+    private VehicleResponseDTO vehicle;
+    private String originName;
+    private String destinationName;
+    private OffsetDateTime departureTime;
+    /** When the driver should reach the pickup, by the planned route. */
+    private OffsetDateTime pickupTime;
+    private OffsetDateTime dropTime;
+    private Integer availableSeats;
+    private int walkToPickupMeters;
+    private int walkFromDropMeters;
+    private BigDecimal fareEstimate;
+    private RidePreferencesDto preferences;
 
-    public static RideMatchDto from(RankedMatchCandidate ranked) {
+    public static RideMatchDto from(RankedMatchCandidate ranked, TripSearchRequest request) {
         ScoredMatchCandidate scored = ranked.scored();
+        Ride ride = scored.match().ride();
+        RouteGeometry route = ride.getRouteGeometry();
+        NearestPointOnRoute pickup = scored.match().pickup();
+        NearestPointOnRoute drop = scored.match().drop();
+        RidePreferencesDto preferences = new RidePreferencesDto();
+        preferences.setQuietRide(ride.getQuietRide());
+        preferences.setAc(ride.getAcPreference());
+        preferences.setTrunkSpace(ride.getTrunkSpace());
         return RideMatchDto.builder()
+                .driverName(ride.getDriver().getFullName())
+                .driverRating(ride.getDriver().getRating())
+                .vehicle(VehicleResponseDTO.from(ride.getVehicle()))
+                .originName(ride.getPickup().getName())
+                .destinationName(ride.getDestination().getName())
+                .departureTime(ride.getDepartureTime())
+                .pickupTime(RouteEtaCalculator.etaAt(ride.getDepartureTime(), route, pickup.cumulativeDistanceMeters()))
+                .dropTime(RouteEtaCalculator.etaAt(ride.getDepartureTime(), route, drop.cumulativeDistanceMeters()))
+                .availableSeats(ride.getAvailableSeats())
+                .walkToPickupMeters(metersBetween(request.getOrigin(), pickup))
+                .walkFromDropMeters(metersBetween(request.getDestination(), drop))
+                .fareEstimate(FareCalculator.estimate(
+                        pickup.cumulativeDistanceMeters(), drop.cumulativeDistanceMeters(),
+                        request.getPassengerCount(), FareSettings.driverCostPerKm()))
+                .preferences(preferences)
                 .rideId(scored.match().ride().getRideId())
                 .pickup(new LatLngDto(scored.match().pickup().lat(), scored.match().pickup().lng()))
                 .drop(new LatLngDto(scored.match().drop().lat(), scored.match().drop().lng()))
@@ -50,5 +99,9 @@ public class RideMatchDto {
                 .score(scored.score().compositeScore())
                 .paretoOptimal(ranked.paretoOptimal())
                 .build();
+    }
+
+    private static int metersBetween(GeoPointDto from, NearestPointOnRoute to) {
+        return (int) Math.round(GeoMath.haversineMeters(from.getLatitude(), from.getLongitude(), to.lat(), to.lng()));
     }
 }
