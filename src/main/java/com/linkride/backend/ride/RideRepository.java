@@ -40,7 +40,7 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
      * geometry is involved here (that starts in Phase 2B.4).
      */
     @Query("""
-            SELECT r FROM Ride r
+            SELECT r FROM Ride r JOIN FETCH r.driver JOIN FETCH r.vehicle
             WHERE r.availableSeats >= :passengerCount
               AND r.routeGenerationState = :routeGenerationState
               AND r.status = :status
