@@ -45,6 +45,16 @@ public class Vehicle {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    /** Set when an admin turned the vehicle down. Cleared when the owner sends it again. */
+    @Column(name = "rejection_reason")
+    private String rejectionReason;
+
+    @Column(name = "reviewed_at")
+    private OffsetDateTime reviewedAt;
+
+    @Column(name = "reviewed_by")
+    private UUID reviewedBy;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
