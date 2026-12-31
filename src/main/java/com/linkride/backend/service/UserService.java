@@ -1,7 +1,10 @@
 package com.linkride.backend.service;
 
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.http.HttpStatus;
+import com.linkride.backend.exception.BusinessRuleViolationException;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -155,6 +158,15 @@ public class UserService {
         ResponseEntity<JsonNode> response;
         try {
             response = restTemplate.postForEntity(url, entity, JsonNode.class);
+        } catch (HttpClientErrorException e) {
+            if (e.getResponseBodyAsString().contains("email_not_confirmed")) {
+                throw new BusinessRuleViolationException("EMAIL_NOT_CONFIRMED",
+                        "Confirm your email first. We sent you a link.");
+            }
+            throw new IllegalArgumentException("Invalid email or password");
+        } catch (ResourceAccessException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Could not reach the login service. Try again soon.");
         } catch (Exception e) {
             // Client-fault: wrong credentials (or Supabase rejected the request) -- IllegalArgumentException
             // maps to 400 VALIDATION_ERROR via GlobalExceptionHandler, matching this method's existing
