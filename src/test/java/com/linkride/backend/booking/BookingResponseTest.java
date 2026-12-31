@@ -1,6 +1,9 @@
 package com.linkride.backend.booking;
 
 import java.time.OffsetDateTime;
+import org.locationtech.jts.geom.Point;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.Coordinate;
 import com.linkride.backend.entity.User;
 import com.linkride.backend.location.GeoPoint;
 import com.linkride.backend.ride.Ride;
@@ -17,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BookingResponseTest {
 
+    private static final Point POINT = new GeometryFactory().createPoint(new Coordinate(77.5946, 12.9716));
+
     private Booking booking(BookingStatus status) {
         User driver = new User();
         driver.setId(UUID.randomUUID());
@@ -29,8 +34,8 @@ class BookingResponseTest {
         Ride ride = new Ride();
         ride.setRideId(UUID.randomUUID());
         ride.setDriver(driver);
-        ride.setPickup(new GeoPoint("A", "A", null));
-        ride.setDestination(new GeoPoint("B", "B", null));
+        ride.setPickup(new GeoPoint("A", "A", POINT));
+        ride.setDestination(new GeoPoint("B", "B", POINT));
         ride.setDepartureTime(OffsetDateTime.now());
         ride.setRouteGeometry(new RouteGeometry(
                 List.of(new RoutePoint(12.97, 77.50, 0, 0, 0), new RoutePoint(12.97, 77.5923, 10_000, 1200, 1)),

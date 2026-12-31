@@ -1,5 +1,8 @@
 package com.linkride.backend.booking;
 
+import org.locationtech.jts.geom.Point;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.Coordinate;
 import com.linkride.backend.report.ReportRepository;
 import com.linkride.backend.discovery.LatLngDto;
 import com.linkride.backend.entity.User;
@@ -35,6 +38,8 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class BookingServiceImplTest {
+
+    private static final Point POINT = new GeometryFactory().createPoint(new Coordinate(77.5946, 12.9716));
 
     @Mock
     private BookingRepository bookingRepository;
@@ -77,8 +82,8 @@ class BookingServiceImplTest {
         ride.setStatus(RideStatus.SCHEDULED);
         ride.setAvailableSeats(3);
         ride.setTotalSeats(4);
-        ride.setPickup(new GeoPoint("Test Pickup", "123 Test St", null));
-        ride.setDestination(new GeoPoint("Test Destination", "456 Test Ave", null));
+        ride.setPickup(new GeoPoint("Test Pickup", "123 Test St", POINT));
+        ride.setDestination(new GeoPoint("Test Destination", "456 Test Ave", POINT));
 
         lenient().when(userRepository.findById(passengerId)).thenReturn(Optional.of(passenger));
         // Own-ride test calls requestBooking(driverId, ...) — the driver acting as the caller.

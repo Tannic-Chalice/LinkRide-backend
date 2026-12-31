@@ -1,8 +1,10 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.vehicle.VehicleResponseDTO;
 import com.linkride.backend.route.geometry.RouteGeometry;
 import com.linkride.backend.route.geometry.RouteEtaCalculator;
 import com.linkride.backend.route.geometry.NearestPointOnRoute;
+import com.linkride.backend.location.GeoPoints;
 import com.linkride.backend.ride.Ride;
 import lombok.Builder;
 import lombok.Data;
@@ -98,6 +100,12 @@ public class BookingResponse {
                 .destinationName(ride.getDestination().getName())
                 .departureTime(ride.getDepartureTime())
                 .status(ride.getStatus())
+                .driverRating(ride.getDriver().getRating())
+                .pickup(GeoPoints.toDto(ride.getPickup()))
+                .destination(GeoPoints.toDto(ride.getDestination()))
+                .routePolyline(ride.getRoutePolyline())
+                .estimatedDurationSeconds(ride.getEstimatedDurationSeconds())
+                .vehicle(ride.getVehicle() == null ? null : VehicleResponseDTO.from(ride.getVehicle()))
                 .build();
     }
 }
