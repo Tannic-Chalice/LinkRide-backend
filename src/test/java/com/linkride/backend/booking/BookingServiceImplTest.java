@@ -606,4 +606,32 @@ class BookingServiceImplTest {
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
         verify(bookingRepository, never()).saveAndFlush(any());
     }
+
+    @Test
+    void payment_riderSaysPaid_thenDriverConfirms() {
+        Booking booking = pendingBooking();
+        booking.setStatus(BookingStatus.COMPLETED);
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        assertThat(bookingService.markPaid(passengerId, booking.getBookingId()).getRiderPaidAt()).isNotNull();
+        assertThat(bookingService.markPaymentReceived(driverId, booking.getBookingId()).getPaymentReceivedAt()).isNotNull();
+    }
+
+    @Test
+    void payment_byTheWrongPerson_isForbidden() {
+        Booking booking = pendingBooking();
+        booking.setStatus(BookingStatus.COMPLETED);
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.markPaid(driverId, booking.getBookingId())).hasMessageContaining("403");
+        assertThatThrownBy(() -> bookingService.markPaymentReceived(passengerId, booking.getBookingId()))
+                .hasMessageContaining("403");
+    }
+
+    @Test
+    void payment_beforeTheRide_isRefused() {
+        Booking booking = pendingBooking();
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        assertThatThrownBy(() -> bookingService.markPaid(passengerId, booking.getBookingId())).hasMessageContaining("409");
+    }
 }

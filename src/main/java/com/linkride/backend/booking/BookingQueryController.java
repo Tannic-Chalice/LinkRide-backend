@@ -38,6 +38,16 @@ public class BookingQueryController {
             @Size(max = 200, message = "The reason must not exceed 200 characters") String reason) {
     }
 
+    @PostMapping("/{bookingId}/paid")
+    public BookingResponse markPaid(@PathVariable UUID bookingId, Authentication authentication) {
+        return bookingService.markPaid(UUID.fromString(authentication.getName()), bookingId);
+    }
+
+    @PostMapping("/{bookingId}/payment-received")
+    public BookingResponse markPaymentReceived(@PathVariable UUID bookingId, Authentication authentication) {
+        return bookingService.markPaymentReceived(UUID.fromString(authentication.getName()), bookingId);
+    }
+
     /** The authenticated caller's own bookings across all rides, optionally filtered by status. */
     @GetMapping("/mine")
     public ResponseEntity<List<BookingResponse>> listMyBookings(

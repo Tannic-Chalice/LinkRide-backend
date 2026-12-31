@@ -137,6 +137,48 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    @Transactional
+    public BookingResponse markPaid(UUID passengerId, UUID bookingId) {
+        Booking booking = findRiddenBooking(bookingId);
+        if (!booking.getPassenger().getId().equals(passengerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This is not your booking");
+        }
+        if (booking.getRiderPaidAt() == null) {
+            booking.setRiderPaidAt(OffsetDateTime.now());
+            bookingRepository.save(booking);
+            eventPublisher.publishEvent(new NotificationEvent(
+                    booking.getRide().getDriver().getId(), NotificationCategory.BOOKING, "RIDER_PAID",
+                    "Payment sent",
+                    booking.getPassenger().getFullName() + " says they paid you for the ride.",
+                    "BOOKING", bookingId));
+        }
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    @Transactional
+    public BookingResponse markPaymentReceived(UUID driverId, UUID bookingId) {
+        Booking booking = findRiddenBooking(bookingId);
+        if (!booking.getRide().getDriver().getId().equals(driverId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
+        }
+        if (booking.getPaymentReceivedAt() == null) {
+            booking.setPaymentReceivedAt(OffsetDateTime.now());
+            bookingRepository.save(booking);
+        }
+        return BookingResponse.from(booking);
+    }
+
+    private Booking findRiddenBooking(UUID bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (booking.getStatus() != BookingStatus.CHECKED_IN && booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is nothing to pay for on this booking");
+        }
+        return booking;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public BookingResponse getBooking(UUID requesterId, UUID bookingId) {
         Booking booking = bookingRepository.findById(bookingId)

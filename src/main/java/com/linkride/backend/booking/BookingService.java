@@ -32,4 +32,10 @@ public interface BookingService {
     default BookingResponse cancelBooking(UUID requesterId, UUID bookingId) {
         return cancelBooking(requesterId, bookingId, null);
     }
+
+    /** Passenger-only: records that they paid the driver directly. */
+    BookingResponse markPaid(UUID passengerId, UUID bookingId);
+
+    /** Driver-only: records that the passenger's cash or UPI payment arrived. */
+    BookingResponse markPaymentReceived(UUID driverId, UUID bookingId);
 }
