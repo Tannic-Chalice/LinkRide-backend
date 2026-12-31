@@ -61,6 +61,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/auth/**").permitAll()      // Login & Signup: open
                 .requestMatchers("/api/v1/users/test").permitAll()  // Legacy test endpoint: open
                 .requestMatchers("/api/v1/test").permitAll()        // Liveness check: open (Phase 5 §10 gap fix)
+                .requestMatchers("/api/v1/college").permitAll()     // Sign-up screen needs it before login
                 .requestMatchers("/error").permitAll()              // Allow Spring Boot error handling (prevents 403 on 400 errors)
                 // Health/info only -- deployment platforms probe these without a JWT (Phase 5 §8).
                 // The broader actuator surface (dev-only, see application-dev.properties) is
