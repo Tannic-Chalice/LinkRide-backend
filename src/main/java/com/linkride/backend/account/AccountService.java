@@ -37,6 +37,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AccountService {
 
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final UserRepository userRepository;
     private final SupabaseAccounts supabase;
     private final RideRepository rideRepository;
@@ -90,6 +91,7 @@ public class AccountService {
             adminLog.record(admin.getCollegeId(), userId, AdminActionType.ADMIN_REMOVED, userId, userId, null);
         });
         trustedContacts.deleteById(userId);
+        jdbc.update("DELETE FROM help_messages WHERE sender_id = ?", userId);
         tripLinks.deleteByCreatedBy(userId);
         sosEvents.eraseRaiserLocation(userId);
 

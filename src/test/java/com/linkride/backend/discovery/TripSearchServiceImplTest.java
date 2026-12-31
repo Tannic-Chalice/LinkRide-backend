@@ -73,6 +73,11 @@ class TripSearchServiceImplTest {
         TripSearchRequest request = new TripSearchRequest();
         request.setDesiredDepartureTime(OffsetDateTime.now().plusHours(2));
         request.setPassengerCount(1);
+        com.linkride.backend.location.GeoPointDto here = new com.linkride.backend.location.GeoPointDto();
+        here.setLatitude(12.9716);
+        here.setLongitude(77.5946);
+        request.setOrigin(here);
+        request.setDestination(here);
         return request;
     }
 
@@ -259,6 +264,15 @@ class TripSearchServiceImplTest {
     void search_rankedMatchesPresent_mapsToRideMatchDtos() {
         Ride ride = new Ride();
         ride.setRideId(UUID.randomUUID());
+        com.linkride.backend.entity.User driver = new com.linkride.backend.entity.User();
+        driver.setFullName("Priya");
+        ride.setDriver(driver);
+        ride.setPickup(new com.linkride.backend.location.GeoPoint());
+        ride.setDestination(new com.linkride.backend.location.GeoPoint());
+        ride.setDepartureTime(java.time.OffsetDateTime.now().plusHours(1));
+        ride.setRouteGeometry(new com.linkride.backend.route.geometry.RouteGeometry(java.util.List.of(
+                new RoutePoint(12.9716, 77.5946, 0, 0, 0), new RoutePoint(12.9800, 77.6000, 500, 60, 1)),
+                500, 60, null));
         RoutePoint entry = new RoutePoint(12.9716, 77.5946, 0, 0, 0);
         RoutePoint exit = new RoutePoint(12.9800, 77.6000, 500, 60, 1);
         CorridorRun run = new CorridorRun(entry, exit, 0.5);

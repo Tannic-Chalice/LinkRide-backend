@@ -1,5 +1,9 @@
 package com.linkride.backend.vehicle;
 
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import java.util.List;
+import java.util.UUID;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,6 +26,17 @@ public class VehicleController {
      * @param request validated vehicle registration payload
      * @return {@code 201 Created} with the persisted {@link VehicleResponseDTO}
      */
+    @GetMapping("/mine")
+    public List<VehicleResponseDTO> mine(Authentication authentication) {
+        return vehicleService.mine(UUID.fromString(authentication.getName()));
+    }
+
+    @PutMapping("/{carId}")
+    public VehicleResponseDTO update(@PathVariable UUID carId, @Valid @RequestBody VehicleRequestDTO request,
+                                     Authentication authentication) {
+        return vehicleService.update(UUID.fromString(authentication.getName()), carId, request);
+    }
+
     @PostMapping
     public ResponseEntity<VehicleResponseDTO> registerVehicle(
             @Valid @RequestBody VehicleRequestDTO request) {

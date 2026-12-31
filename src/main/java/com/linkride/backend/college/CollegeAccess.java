@@ -1,5 +1,6 @@
 package com.linkride.backend.college;
 
+import com.linkride.backend.exception.AccountPausedException;
 import com.linkride.backend.entity.User;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -31,10 +32,10 @@ public final class CollegeAccess {
                     "Your college has not opened LinkRide to staff and faculty");
         }
         if (user.isBlocked()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account has been blocked by your college");
+            throw new AccountPausedException("Your account has been blocked by your college");
         }
         if (user.isRestrictedAt(OffsetDateTime.now())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+            throw new AccountPausedException(
                     "Your account is suspended until " + user.getSuspendedUntil());
         }
         return collegeId;

@@ -21,11 +21,17 @@ public final class FareCalculator {
         }
         double pickup = geometry.nearestPoint(booking.getPickupLat(), booking.getPickupLng()).cumulativeDistanceMeters();
         double drop = geometry.nearestPoint(booking.getDropLat(), booking.getDropLng()).cumulativeDistanceMeters();
-        double km = Math.max(0, drop - pickup) / 1000.0;
+        return estimate(geometry, pickup, drop, booking.getSeatsRequested(), costPerKm);
+    }
+
+    /** Half the driver's cost over the rider's stretch of the route, per seat. */
+    public static BigDecimal estimate(RouteGeometry geometry, double pickupMeters, double dropMeters, int seats,
+                                      BigDecimal costPerKm) {
+        double km = Math.max(0, dropMeters - pickupMeters) / 1000.0;
 
         return BigDecimal.valueOf(km)
                 .multiply(costPerKm)
-                .multiply(BigDecimal.valueOf(booking.getSeatsRequested()))
+                .multiply(BigDecimal.valueOf(seats))
                 .divide(BigDecimal.valueOf(2), 0, RoundingMode.HALF_UP);
     }
 }

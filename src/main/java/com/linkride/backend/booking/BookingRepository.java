@@ -15,6 +15,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findByRide_RideId(UUID rideId);
 
+    List<Booking> findByRide_Driver_Id(UUID driverId);
+
     /** Devtools only: every booking on any of these rides, for {@code reset()} to enumerate before deleting. */
     List<Booking> findByRide_RideIdIn(Collection<UUID> rideIds);
 

@@ -138,6 +138,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, "DATA_CONFLICT", "The request conflicts with existing data", request, null);
     }
 
+    @ExceptionHandler(AccountPausedException.class)
+    public ResponseEntity<ErrorResponse> handleAccountPaused(AccountPausedException e, HttpServletRequest request) {
+        return build(e.getStatusCode(), "ACCOUNT_PAUSED", e.getReason(), request, null);
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ErrorResponse> handleResponseStatus(ResponseStatusException e, HttpServletRequest request) {
         return build(e.getStatusCode(), e.getStatusCode().toString(), e.getReason(), request, null);

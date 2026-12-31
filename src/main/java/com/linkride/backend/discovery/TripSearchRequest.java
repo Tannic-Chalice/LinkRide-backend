@@ -1,5 +1,6 @@
 package com.linkride.backend.discovery;
 
+import jakarta.validation.constraints.Max;
 import com.linkride.backend.location.GeoPointDto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Future;
@@ -34,6 +35,11 @@ public class TripSearchRequest {
     @NotNull(message = "Passenger count is required")
     @Min(value = 1, message = "Passenger count must be at least 1")
     private Integer passengerCount;
+
+    /** How many minutes either side of the chosen time a pickup may be. */
+    @Min(value = 0, message = "Time tolerance must not be negative")
+    @Max(value = 1440, message = "Time tolerance must be at most a day")
+    private Integer timeToleranceMinutes;
 
     @Min(value = 0, message = "Max walk to pickup must not be negative")
     private Integer maxWalkToPickupMeters;

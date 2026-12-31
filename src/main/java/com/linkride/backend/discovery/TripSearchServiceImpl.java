@@ -55,7 +55,7 @@ public class TripSearchServiceImpl implements TripSearchService {
         List<RankedMatchCandidate> rankedMatches = rankingService.rank(context, scoredMatches);
 
         List<RideMatchDto> matches = rankedMatches.stream()
-                .map(RideMatchDto::from)
+                .map(ranked -> RideMatchDto.from(ranked, request))
                 .collect(Collectors.toList());
 
         return TripSearchResponse.builder()

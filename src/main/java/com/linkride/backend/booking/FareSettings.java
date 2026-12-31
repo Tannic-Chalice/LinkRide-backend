@@ -21,7 +21,7 @@ public class FareSettings {
     }
 
     /** The driver's college's own rate, or the deployment's. */
-    static BigDecimal driverCostPerKm(User driver) {
+    public static BigDecimal driverCostPerKm(User driver) {
         College college = driver.getCollege();
         return college != null && college.getFareCostPerKm() != null ? college.getFareCostPerKm() : driverCostPerKm;
     }

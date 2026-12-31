@@ -1,5 +1,6 @@
 package com.linkride.backend.ride;
 
+import com.linkride.backend.exception.BusinessRuleViolationException;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
 import com.linkride.backend.booking.Booking;
@@ -81,7 +82,7 @@ public class RideService {
         }
 
         if (campusRule.directionOf(driver.getCollege(), request.getPickup(), request.getDestination()).isEmpty()) {
-            throw new IllegalArgumentException("Rides must start or end at campus");
+            throw new BusinessRuleViolationException("RIDE_OFF_CAMPUS", "Rides must start or end at campus");
         }
 
         if (!driver.getCollege().licenceCovers(request.getDepartureTime())) {

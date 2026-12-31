@@ -19,11 +19,20 @@ import java.util.UUID;
 public class ReportController {
 
     private final ReportService reportService;
+    private final HelpMessages helpMessages;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, UUID> file(@Valid @RequestBody ReportRequest request, Authentication authentication) {
         UUID reporterId = UUID.fromString(authentication.getName());
-        return Map.of("reportId", reportService.file(reporterId, request.bookingId(), request.reason()));
+        if (request.bookingId() == null) {
+            if (!request.hasDetails()) {
+                throw new IllegalArgumentException("Write your message first");
+            }
+            return Map.of("messageId", helpMessages.send(reporterId, request.text()));
+        }
+        String text = request.text();
+        return Map.of("reportId", reportService.file(reporterId, request.bookingId(),
+                text.substring(0, Math.min(text.length(), 1000))));
     }
 }

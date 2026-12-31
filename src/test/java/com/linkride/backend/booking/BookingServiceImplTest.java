@@ -64,7 +64,7 @@ class BookingServiceImplTest {
     @BeforeEach
     void setUp() {
         bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, reportRepository,
-                eventPublisher);
+                org.mockito.Mockito.mock(RatingRepository.class), eventPublisher);
 
         driverId = UUID.randomUUID();
         passengerId = UUID.randomUUID();
