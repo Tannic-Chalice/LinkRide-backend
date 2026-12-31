@@ -1,5 +1,8 @@
 package com.linkride.backend.booking;
 
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -31,6 +34,10 @@ public class BookingQueryController {
 
     private final BookingService bookingService;
 
+    public record CancelBookingRequest(
+            @Size(max = 200, message = "The reason must not exceed 200 characters") String reason) {
+    }
+
     /** The authenticated caller's own bookings across all rides, optionally filtered by status. */
     @GetMapping("/mine")
     public ResponseEntity<List<BookingResponse>> listMyBookings(
@@ -57,10 +64,12 @@ public class BookingQueryController {
     @PostMapping("/{bookingId}/cancel")
     public ResponseEntity<BookingResponse> cancelBooking(
             @PathVariable UUID bookingId,
+            @Valid @RequestBody(required = false) CancelBookingRequest request,
             Authentication authentication) {
 
         UUID requesterId = UUID.fromString(authentication.getName());
-        BookingResponse response = bookingService.cancelBooking(requesterId, bookingId);
+        String reason = request == null ? null : request.reason();
+        BookingResponse response = bookingService.cancelBooking(requesterId, bookingId, reason);
         return ResponseEntity.ok(response);
     }
 }

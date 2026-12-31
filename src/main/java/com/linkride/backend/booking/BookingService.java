@@ -27,5 +27,9 @@ public interface BookingService {
      * {@code SCHEDULED}. Releases the reserved seat if the booking was {@code ACCEPTED}; a no-op
      * seat-wise if it was still {@code PENDING}.
      */
-    BookingResponse cancelBooking(UUID requesterId, UUID bookingId);
+    BookingResponse cancelBooking(UUID requesterId, UUID bookingId, String reason);
+
+    default BookingResponse cancelBooking(UUID requesterId, UUID bookingId) {
+        return cancelBooking(requesterId, bookingId, null);
+    }
 }

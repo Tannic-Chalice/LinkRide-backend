@@ -582,6 +582,20 @@ class BookingServiceImplTest {
     }
 
     @Test
+    void cancelBooking_withAReason_passesItOn() {
+        Booking booking = pendingBooking();
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+
+        bookingService.cancelBooking(driverId, booking.getBookingId(), " Car trouble ");
+
+        assertThat(booking.getCancelReason()).isEqualTo("Car trouble");
+        ArgumentCaptor<com.linkride.backend.notification.NotificationEvent> captor =
+                ArgumentCaptor.forClass(com.linkride.backend.notification.NotificationEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().body()).endsWith("Reason: Car trouble");
+    }
+
+    @Test
     void requestBooking_afterAReportBetweenTheTwo_isForbidden() {
         Booking booking = pendingBooking();
         lenient().when(userRepository.findById(passengerId)).thenReturn(Optional.of(booking.getPassenger()));

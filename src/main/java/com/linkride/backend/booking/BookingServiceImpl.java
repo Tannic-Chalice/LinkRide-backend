@@ -274,7 +274,7 @@ public class BookingServiceImpl implements BookingService {
      */
     @Override
     @Transactional
-    public BookingResponse cancelBooking(UUID requesterId, UUID bookingId) {
+    public BookingResponse cancelBooking(UUID requesterId, UUID bookingId, String reason) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
 
@@ -305,6 +305,7 @@ public class BookingServiceImpl implements BookingService {
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancelledAt(OffsetDateTime.now());
         booking.setCancelledBy(isPassenger ? CancelInitiator.PASSENGER : CancelInitiator.DRIVER);
+        booking.setCancelReason(reason == null || reason.isBlank() ? null : reason.trim());
 
         try {
             bookingRepository.saveAndFlush(booking);
@@ -318,7 +319,8 @@ public class BookingServiceImpl implements BookingService {
         eventPublisher.publishEvent(new NotificationEvent(
                 notifyRecipient, NotificationCategory.BOOKING, "BOOKING_CANCELLED",
                 "Booking cancelled",
-                cancelledByName + " cancelled the booking for the ride to " + ride.getDestination().getName() + ".",
+                cancelledByName + " cancelled the booking for the ride to " + ride.getDestination().getName() + "."
+                        + (booking.getCancelReason() == null ? "" : " Reason: " + booking.getCancelReason()),
                 "BOOKING", booking.getBookingId()));
 
         return BookingResponse.from(booking);

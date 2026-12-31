@@ -37,12 +37,14 @@ public class BookingResponse {
 
     /** Whole rupees for this rider's stretch, or null when the ride has no route. Display only. */
     private BigDecimal fareEstimate;
+    private String cancelReason;
 
     public static BookingResponse from(Booking booking) {
         // Phone numbers are shared only while the two still have a ride to coordinate.
         boolean active = booking.getStatus() == BookingStatus.ACCEPTED || booking.getStatus() == BookingStatus.CHECKED_IN;
 
         return BookingResponse.builder()
+                .cancelReason(booking.getCancelReason())
                 .bookingId(booking.getBookingId())
                 .rideId(booking.getRide().getRideId())
                 .passengerId(booking.getPassenger().getId())
