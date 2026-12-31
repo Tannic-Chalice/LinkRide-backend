@@ -1,5 +1,7 @@
 package com.linkride.backend.devtools;
 
+import com.linkride.backend.report.ReportRepository;
+import com.linkride.backend.rating.RatingRepository;
 import com.linkride.backend.boarding.BoardingQrResponse;
 import com.linkride.backend.boarding.BoardingService;
 import com.linkride.backend.boarding.BoardingTokenRepository;
@@ -96,6 +98,8 @@ public class DemoSeedService {
     private final DevToolsProperties properties;
 
     private final UserRepository userRepository;
+    private final RatingRepository ratingRepository;
+    private final ReportRepository reportRepository;
     private final VehicleRepository vehicleRepository;
     private final RideRepository rideRepository;
     private final BookingRepository bookingRepository;
@@ -558,6 +562,10 @@ public class DemoSeedService {
         List<UUID> bookingIds = rideIds.isEmpty() ? List.of()
                 : bookingRepository.findByRide_RideIdIn(rideIds).stream().map(Booking::getBookingId).toList();
 
+        reportRepository.deleteByUserIds(userIds);
+        if (!bookingIds.isEmpty()) {
+            ratingRepository.deleteByBookingIds(bookingIds);
+        }
         int verificationsDeleted = bookingIds.isEmpty() ? 0
                 : boardingVerificationRepository.deleteByBooking_BookingIdIn(bookingIds);
         int tokensDeleted = bookingIds.isEmpty() ? 0
