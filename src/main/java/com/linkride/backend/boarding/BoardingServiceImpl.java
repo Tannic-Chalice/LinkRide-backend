@@ -177,7 +177,13 @@ public class BoardingServiceImpl implements BoardingService {
      */
     @Override
     @Transactional
-    public OtpGenerateResponse generateOtp(UUID driverId, UUID bookingId) {
+    public OtpGenerateResponse generateOtp(UUID requesterId, UUID bookingId) {
+        // The rider can ask for their own code too. It only ever goes to their email, and only the
+        // driver can use it, so it still proves the two are together.
+        UUID driverId = bookingRepository.findById(bookingId)
+                .filter(found -> found.getPassenger().getId().equals(requesterId))
+                .map(found -> found.getRide().getDriver().getId())
+                .orElse(requesterId);
         Booking booking = loadAuthorizedBoardableBooking(driverId, bookingId);
 
         String otp = generateOtpValue();
