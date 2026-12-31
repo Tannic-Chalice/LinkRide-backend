@@ -19,13 +19,19 @@ public final class FareCalculator {
         if (geometry == null) {
             return null;
         }
-        double pickup = geometry.nearestPoint(booking.getPickupLat(), booking.getPickupLng()).cumulativeDistanceMeters();
-        double drop = geometry.nearestPoint(booking.getDropLat(), booking.getDropLng()).cumulativeDistanceMeters();
+        return estimate(
+                geometry.nearestPoint(booking.getPickupLat(), booking.getPickupLng()).cumulativeDistanceMeters(),
+                geometry.nearestPoint(booking.getDropLat(), booking.getDropLng()).cumulativeDistanceMeters(),
+                booking.getSeatsRequested(), costPerKm);
+    }
+
+    /** {@code pickup} and {@code drop} are metres along the driver's route. */
+    public static BigDecimal estimate(double pickup, double drop, int seats, BigDecimal costPerKm) {
         double km = Math.max(0, drop - pickup) / 1000.0;
 
         return BigDecimal.valueOf(km)
                 .multiply(costPerKm)
-                .multiply(BigDecimal.valueOf(booking.getSeatsRequested()))
+                .multiply(BigDecimal.valueOf(seats))
                 .divide(BigDecimal.valueOf(2), 0, RoundingMode.HALF_UP);
     }
 }

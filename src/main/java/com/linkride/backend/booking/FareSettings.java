@@ -18,7 +18,7 @@ public class FareSettings {
         driverCostPerKm = configured;
     }
 
-    static BigDecimal driverCostPerKm() {
+    public static BigDecimal driverCostPerKm() {
         return driverCostPerKm;
     }
 }
