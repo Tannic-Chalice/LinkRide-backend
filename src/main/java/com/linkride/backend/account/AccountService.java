@@ -30,6 +30,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Leaving LinkRide, and signing out of it everywhere. */
@@ -104,6 +105,21 @@ public class AccountService {
         userRepository.saveAndFlush(user);
 
         supabase.deleteUser(userId);
+    }
+
+    /**
+     * Deletion from the website, by email and password. A wrong email, a wrong password and an account that is
+     * already gone read the same; the reasons delete() gives are only reached with the right password.
+     */
+    @Transactional
+    public void deleteByPassword(String email, String password) {
+        // Asked for every email, so that one with an account does not take longer to refuse.
+        User user = Optional.of(email.trim())
+                .filter(address -> supabase.passwordIsCorrect(address, password))
+                .flatMap(userRepository::findByCollegeEmailIgnoreCase)
+                .filter(found -> found.getDeletedAt() == null)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
+        delete(user.getId(), password);
     }
 
     /**
