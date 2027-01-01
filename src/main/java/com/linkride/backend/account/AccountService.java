@@ -107,6 +107,19 @@ public class AccountService {
     }
 
     /**
+     * Deletion from the website, by email and password. A wrong email, a wrong password and an account that is
+     * already gone read the same; the reasons delete() gives are only reached with the right password.
+     */
+    @Transactional
+    public void deleteByPassword(String email, String password) {
+        User user = userRepository.findByCollegeEmailIgnoreCase(email.trim())
+                .filter(found -> found.getDeletedAt() == null)
+                .filter(found -> supabase.passwordIsCorrect(found.getCollegeEmail(), password))
+                .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
+        delete(user.getId(), password);
+    }
+
+    /**
      * For a student their college removed: they can no longer sign in, but may still have their details
      * erased. Every refusal reads the same, so this says nothing about who has an account.
      */

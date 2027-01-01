@@ -172,4 +172,33 @@ class AccountServiceTest {
         verify(deviceTokenRepository).deleteByUserId(student.getId());
         assertThat(student.getSignedOutBefore()).isNotNull();
     }
+
+    @Test
+    void deleteByPassword_findsTheAccountByEmailAndDeletesIt() {
+        when(userRepository.findByCollegeEmailIgnoreCase("Asha@College.edu")).thenReturn(Optional.of(student));
+
+        service.deleteByPassword("  Asha@College.edu ", "secret");
+
+        assertThat(student.getDeletedAt()).isNotNull();
+        verify(supabase).deleteUser(student.getId());
+    }
+
+    @Test
+    void deleteByPassword_refusesWrongPasswordUnknownEmailAndDeletedAccountAlike() {
+        when(userRepository.findByCollegeEmailIgnoreCase("asha@college.edu")).thenReturn(Optional.of(student));
+        when(userRepository.findByCollegeEmailIgnoreCase("nobody@college.edu")).thenReturn(Optional.empty());
+
+        assertRefused("asha@college.edu", "guess");
+        assertRefused("nobody@college.edu", "secret");
+        student.setDeletedAt(java.time.OffsetDateTime.now());
+        assertRefused("asha@college.edu", "secret");
+
+        verify(supabase, never()).deleteUser(any());
+    }
+
+    private void assertRefused(String email, String password) {
+        assertThatThrownBy(() -> service.deleteByPassword(email, password))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid email or password");
+    }
 }
