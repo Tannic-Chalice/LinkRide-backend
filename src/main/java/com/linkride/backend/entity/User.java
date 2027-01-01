@@ -69,6 +69,10 @@ public class User {
     private String photoPath;
     @Column(name = "gender")
     private String gender;
+    /** Where riders send money. Only ever returned to its owner. */
+    @JsonIgnore
+    @Column(name = "upi_id", length = 100)
+    private String upiId;
     @Column(name = "rating")
     private BigDecimal rating = new BigDecimal("5.0");
     /** Stars others gave this person, or null before the first. */

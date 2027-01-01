@@ -77,6 +77,7 @@ class AccountServiceTest {
         student.setCollegeEmail("asha@college.edu");
         student.setPhoneNumber("9876543210");
         student.setGender("F");
+        student.setUpiId("asha@okbank");
         student.setCollege(college);
         car.setNumberPlate("KA01AB1234");
         lenient().when(userRepository.findById(student.getId())).thenReturn(Optional.of(student));
@@ -102,6 +103,7 @@ class AccountServiceTest {
         assertThat(student.getCollegeEmail()).doesNotContain("asha");
         assertThat(student.getPhoneNumber()).doesNotContain("98765");
         assertThat(student.getGender()).isNull();
+        assertThat(student.getUpiId()).isNull();
         assertThat(student.getCollege()).isSameAs(college);
         assertThat(student.getDeletedAt()).isNotNull();
         verify(photos).deleteAll(student.getId().toString());
