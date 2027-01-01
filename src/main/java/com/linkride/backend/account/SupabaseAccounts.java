@@ -47,6 +47,8 @@ public class SupabaseAccounts {
             return true;
         } catch (HttpClientErrorException.BadRequest e) {
             return false;
+        } catch (HttpClientErrorException.TooManyRequests e) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many tries. Wait a minute.");
         }
     }
 

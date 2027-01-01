@@ -176,6 +176,7 @@ class AccountServiceTest {
     @Test
     void deleteByPassword_findsTheAccountByEmailAndDeletesIt() {
         when(userRepository.findByCollegeEmailIgnoreCase("Asha@College.edu")).thenReturn(Optional.of(student));
+        when(supabase.passwordIsCorrect("Asha@College.edu", "secret")).thenReturn(true);
 
         service.deleteByPassword("  Asha@College.edu ", "secret");
 
@@ -185,8 +186,8 @@ class AccountServiceTest {
 
     @Test
     void deleteByPassword_refusesWrongPasswordUnknownEmailAndDeletedAccountAlike() {
-        when(userRepository.findByCollegeEmailIgnoreCase("asha@college.edu")).thenReturn(Optional.of(student));
-        when(userRepository.findByCollegeEmailIgnoreCase("nobody@college.edu")).thenReturn(Optional.empty());
+        lenient().when(userRepository.findByCollegeEmailIgnoreCase("asha@college.edu")).thenReturn(Optional.of(student));
+        lenient().when(userRepository.findByCollegeEmailIgnoreCase("nobody@college.edu")).thenReturn(Optional.empty());
 
         assertRefused("asha@college.edu", "guess");
         assertRefused("nobody@college.edu", "secret");
@@ -200,5 +201,13 @@ class AccountServiceTest {
         assertThatThrownBy(() -> service.deleteByPassword(email, password))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Invalid email or password");
+    }
+
+    /** Otherwise an email with an account takes longer to refuse than one without. */
+    @Test
+    void deleteByPassword_checksThePasswordEvenForAnUnknownEmail() {
+        assertRefused("nobody@college.edu", "secret");
+
+        verify(supabase).passwordIsCorrect("nobody@college.edu", "secret");
     }
 }

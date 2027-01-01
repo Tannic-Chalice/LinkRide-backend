@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -21,9 +22,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Per-IP, in-memory rate limiting for {@code /api/v1/auth/**} only (Phase 5 §11 — see
- * backend/docs/phase-5-platform-hardening.md). This is the only unauthenticated, public,
- * write-capable route surface in the app -- every other route already caps abuse to the cost
+ * Per-IP, in-memory rate limiting for the routes that take a password without a login:
+ * {@code /api/v1/auth/**} and {@code /api/v1/account/erase} (Phase 5 §11 — see
+ * backend/docs/phase-5-platform-hardening.md). Every other route already caps abuse to the cost
  * of obtaining a JWT, so this is deliberately not applied globally.
  *
  * <p>In-memory token buckets, keyed by {@link HttpServletRequest#getRemoteAddr()}, do not survive
@@ -36,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     private static final String PATH_PREFIX = "/api/v1/auth/";
+    private static final String ERASE_PATH = "/api/v1/account/erase";
 
     private final ObjectMapper objectMapper;
     private final int capacity;
@@ -60,7 +62,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain) throws ServletException, IOException {
 
-        if (!request.getRequestURI().startsWith(PATH_PREFIX)) {
+        // Decoded, as routing sees it: "/api/v1/%61uth/login" reaches the login too.
+        String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+        if (!path.startsWith(PATH_PREFIX) && !path.startsWith(ERASE_PATH)) {
             filterChain.doFilter(request, response);
             return;
         }

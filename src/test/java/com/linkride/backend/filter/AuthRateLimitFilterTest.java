@@ -34,6 +34,12 @@ class AuthRateLimitFilterTest {
     @Mock
     private FilterChain filterChain;
 
+    /** A real request always has one; the path is read relative to it. */
+    @org.junit.jupiter.api.BeforeEach
+    void contextPath() {
+        lenient().when(request.getContextPath()).thenReturn("");
+    }
+
     @Test
     void nonAuthRoute_passesThroughUntouchedRegardlessOfLimit() throws Exception {
         AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60);
@@ -93,5 +99,19 @@ class AuthRateLimitFilterTest {
 
         verify(filterChain, times(2)).doFilter(request, response);
         verifyNoInteractions(response);
+    }
+
+    @Test
+    void anEncodedOrOpenDeletionPath_isLimitedTheSameAsThePlainOne() throws Exception {
+        for (String uri : new String[] {"/api/v1/%61uth/login", "/api/v1/account/erase", "/api/v1/account/%65rase"}) {
+            AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60);
+            var first = new org.springframework.mock.web.MockHttpServletResponse();
+            var second = new org.springframework.mock.web.MockHttpServletResponse();
+
+            filter.doFilter(new org.springframework.mock.web.MockHttpServletRequest("POST", uri), first, filterChain);
+            filter.doFilter(new org.springframework.mock.web.MockHttpServletRequest("POST", uri), second, filterChain);
+
+            assertThat(second.getStatus()).as(uri).isEqualTo(429);
+        }
     }
 }

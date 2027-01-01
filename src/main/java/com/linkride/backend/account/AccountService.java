@@ -30,6 +30,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Leaving LinkRide, and signing out of it everywhere. */
@@ -112,9 +113,11 @@ public class AccountService {
      */
     @Transactional
     public void deleteByPassword(String email, String password) {
-        User user = userRepository.findByCollegeEmailIgnoreCase(email.trim())
+        // Asked for every email, so that one with an account does not take longer to refuse.
+        User user = Optional.of(email.trim())
+                .filter(address -> supabase.passwordIsCorrect(address, password))
+                .flatMap(userRepository::findByCollegeEmailIgnoreCase)
                 .filter(found -> found.getDeletedAt() == null)
-                .filter(found -> supabase.passwordIsCorrect(found.getCollegeEmail(), password))
                 .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
         delete(user.getId(), password);
     }
