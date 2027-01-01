@@ -86,6 +86,7 @@ class AppApiTest {
             DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"))
             .withInitScript("e2e-baseline.sql");
 
+    static final List<String> SAVED_PHOTOS = new CopyOnWriteArrayList<>();
     /** Photo files the server asked storage to remove. */
     static final List<String> REMOVED_PHOTOS = new CopyOnWriteArrayList<>();
     static final HttpServer OUTSIDE = outsideWorld();
@@ -514,6 +515,12 @@ class AppApiTest {
         assertThat(send(admin, HttpMethod.DELETE, path, null).getStatusCode().value()).isEqualTo(204);
 
         assertThat(REMOVED_PHOTOS).anyMatch(removed -> url.contains(removed));
+        UUID elsewhere = UUID.randomUUID();
+        jdbc.update("INSERT INTO users (id, full_name, college_email, phone_number) VALUES (?, 'Elsewhere', "
+                + "'elsewhere@other.edu', ?)", elsewhere, nextPhone());
+        assertThat(status(admin, "/api/v1/admin/students/" + elsewhere + "/photo")).isEqualTo(404);
+        assertThat(send(student, HttpMethod.PUT, "/api/v1/account/photo", Map.of()).getStatusCode().value())
+                .isEqualTo(400);
         assertThat(status(student, "/api/v1/users/" + student + "/photo")).isEqualTo(404);
         assertThat(jdbc.queryForObject("SELECT action FROM admin_actions WHERE target_id = ?::uuid", String.class,
                 student)).isEqualTo("STUDENT_PHOTO_REMOVED");
@@ -590,7 +597,13 @@ class AppApiTest {
                 String sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 int status = 200;
                 String reply = "{}";
-                if (path.startsWith("/auth/v1/token?grant_type=refresh_token")) {
+                if (path.startsWith("/storage/v1/object/list/")) {
+                    String folder = sent.replaceAll(".*\"prefix\":\"([^\"]*)\".*", "$1") + "/";
+                    reply = SAVED_PHOTOS.stream()
+                            .filter(saved -> saved.startsWith(folder) && !REMOVED_PHOTOS.contains(saved))
+                            .map(saved -> "{\"name\":\"" + saved.substring(folder.length()) + "\"}")
+                            .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+                } else if (path.startsWith("/auth/v1/token?grant_type=refresh_token")) {
                     if (sent.contains("\"good\"")) {
                         reply = "{\"access_token\":\"new-access\",\"refresh_token\":\"new-refresh\","
                                 + "\"expires_in\":3600,\"user\":{\"id\":\"" + KNOWN_LOGIN + "\"}}";
@@ -608,6 +621,8 @@ class AppApiTest {
                     reply = "{\"signedURL\":\"" + path.substring("/storage/v1".length()) + "?token=t\"}";
                 } else if (path.startsWith("/storage/v1/object/") && exchange.getRequestMethod().equals("DELETE")) {
                     REMOVED_PHOTOS.add(path.substring("/storage/v1/object/profile-photos/".length()));
+                } else if (path.startsWith("/storage/v1/object/profile-photos/")) {
+                    SAVED_PHOTOS.add(path.substring("/storage/v1/object/profile-photos/".length()));
                 } else if (path.startsWith("/geocode")) {
                     reply = "{\"status\":\"OK\",\"results\":[{\"formatted_address\":"
                             + "\"Nagarbhavi Circle, Bengaluru, Karnataka\","

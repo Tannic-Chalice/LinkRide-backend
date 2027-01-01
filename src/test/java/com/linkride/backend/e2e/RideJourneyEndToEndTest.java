@@ -121,6 +121,8 @@ class RideJourneyEndToEndTest {
     private OtpNotificationService otpNotificationService;
     @MockitoBean
     private SupabaseAccounts supabaseAccounts;
+    @MockitoBean
+    private com.linkride.backend.account.PhotoStorage photoStorage;
     @Autowired
     private RestrictionHolds restrictionHolds;
     @Autowired

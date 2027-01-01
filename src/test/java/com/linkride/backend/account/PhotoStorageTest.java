@@ -54,12 +54,36 @@ class PhotoStorageTest {
     @Test
     void aFileThatIsGone_hasNoLink_andDeletesQuietly() {
         supabase.expect(requestTo(BASE + "/object/sign/profile-photos/a/b.jpg"))
-                .andRespond(withStatus(HttpStatus.BAD_REQUEST));
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).body("{\"statusCode\":\"404\",\"error\":\"not_found\"}"));
         supabase.expect(requestTo(BASE + "/object/profile-photos/a/b.jpg"))
                 .andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NOT_FOUND));
 
         assertThat(storage.link("a/b.jpg")).isNull();
         storage.delete("a/b.jpg");
+
+        supabase.verify();
+    }
+
+    @Test
+    void aRefusedKey_isNotTakenForAMissingFile() {
+        supabase.expect(requestTo(BASE + "/object/profile-photos/a/b.jpg")).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        supabase.expect(requestTo(BASE + "/object/sign/profile-photos/a/b.jpg"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).body("{\"error\":\"Invalid Compact JWS\"}"));
+
+        for (Runnable call : new Runnable[]{() -> storage.delete("a/b.jpg"), () -> storage.link("a/b.jpg")}) {
+            assertThatThrownBy(call::run).isInstanceOfSatisfying(ResponseStatusException.class,
+                    e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        }
+    }
+
+    @Test
+    void deletingAPersonsFolder_removesEveryFileInIt() {
+        supabase.expect(requestTo(BASE + "/object/list/profile-photos")).andExpect(jsonPath("$.prefix").value("a"))
+                .andRespond(withSuccess("[{\"name\":\"one.jpg\"},{\"name\":\"two.jpg\"}]", MediaType.APPLICATION_JSON));
+        supabase.expect(requestTo(BASE + "/object/profile-photos/a/one.jpg")).andRespond(withSuccess());
+        supabase.expect(requestTo(BASE + "/object/profile-photos/a/two.jpg")).andRespond(withSuccess());
+
+        storage.deleteAll("a");
 
         supabase.verify();
     }

@@ -22,36 +22,53 @@ final class PhotoImages {
     static final String TOO_LARGE = "That photo is larger than 2 MB";
     private static final String NOT_A_PHOTO = "Choose a JPEG or PNG photo";
     /** A small file can unpack into a very large picture, so the sides are checked before decoding. */
-    private static final int MAX_SIDE = 4096;
+    private static final int MAX_SIDE = 2048;
     private static final Set<String> FORMATS = Set.of("jpeg", "png");
 
     private PhotoImages() {
     }
 
-    static byte[] toJpeg(byte[] upload) {
+    /** One at a time: decoding is the memory-hungry part, and the server is small. */
+    static synchronized byte[] toJpeg(byte[] upload) {
         if (upload.length > MAX_BYTES) {
             throw new IllegalArgumentException(TOO_LARGE);
         }
+        try {
+            BufferedImage picture = decode(upload);
+            if (picture != null) {
+                return jpeg(picture);
+            }
+        } catch (TooBig e) {
+            throw new IllegalArgumentException("That photo is too big. Crop it smaller and try again");
+        } catch (IOException | RuntimeException e) {
+            // A damaged file can throw nearly anything; the answer is the same.
+        }
+        throw new IllegalArgumentException(NOT_A_PHOTO);
+    }
+
+    private static final class TooBig extends RuntimeException {
+    }
+
+    /** Null when it is not a JPEG or a PNG. */
+    private static BufferedImage decode(byte[] upload) throws IOException {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(upload))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
-                throw new IllegalArgumentException(NOT_A_PHOTO);
+                return null;
             }
             ImageReader reader = readers.next();
             try {
                 if (!FORMATS.contains(reader.getFormatName().toLowerCase())) {
-                    throw new IllegalArgumentException(NOT_A_PHOTO);
+                    return null;
                 }
                 reader.setInput(input);
                 if (reader.getWidth(0) > MAX_SIDE || reader.getHeight(0) > MAX_SIDE) {
-                    throw new IllegalArgumentException("That photo is too big. Crop it smaller and try again");
+                    throw new TooBig();
                 }
-                return jpeg(reader.read(0));
+                return reader.read(0);
             } finally {
                 reader.dispose();
             }
-        } catch (IOException e) {
-            throw new IllegalArgumentException(NOT_A_PHOTO);
         }
     }
 

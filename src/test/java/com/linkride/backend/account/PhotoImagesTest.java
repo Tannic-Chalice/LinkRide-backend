@@ -47,7 +47,7 @@ class PhotoImagesTest {
     /** A small file can still unpack into something that fills the server's memory. */
     @Test
     void aPictureWithEnormousSides_isRefused() throws IOException {
-        byte[] huge = picture("png", 5000, 5000, BufferedImage.TYPE_BYTE_BINARY);
+        byte[] huge = picture("png", 2100, 2100, BufferedImage.TYPE_BYTE_BINARY);
 
         assertThatThrownBy(() -> PhotoImages.toJpeg(huge))
                 .hasMessage("That photo is too big. Crop it smaller and try again");

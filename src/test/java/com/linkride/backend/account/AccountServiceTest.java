@@ -104,6 +104,8 @@ class AccountServiceTest {
         assertThat(student.getGender()).isNull();
         assertThat(student.getCollege()).isSameAs(college);
         assertThat(student.getDeletedAt()).isNotNull();
+        verify(photos).deleteAll(student.getId().toString());
+        verify(userRepository).swapPhoto(student.getId(), null);
         assertThat(car.getNumberPlate()).doesNotContain("KA01");
         assertThat(car.getIsActive()).isFalse();
         verify(holds).keep(student);

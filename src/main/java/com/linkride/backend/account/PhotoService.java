@@ -7,7 +7,6 @@ import com.linkride.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -22,44 +21,40 @@ public class PhotoService {
     private final BookingRepository bookings;
     private final PhotoStorage storage;
 
-    /** Replaces any photo already there. Each one gets a new name, so a phone never shows the old one. */
-    @Transactional
+    /**
+     * Replaces any photo already there. Each one gets a new name, so a phone never shows the old one.
+     * No transaction: storage can be slow, and the old file must only go once the new one is recorded.
+     */
     public String upload(UUID userId, byte[] picture) {
-        User user = find(userId);
         byte[] jpeg = PhotoImages.toJpeg(picture);
-        String old = user.getPhotoPath();
         String path = userId + "/" + UUID.randomUUID() + ".jpg";
         storage.save(path, jpeg);
-        user.setPhotoPath(path);
-        users.saveAndFlush(user);
-        if (old != null) {
+        String old = users.swapPhoto(userId, path);
+        if (old == null) {
+            storage.delete(path);
+            throw new ResourceNotFoundException("USER_NOT_FOUND", "User not found");
+        }
+        if (!old.isEmpty()) {
             try {
                 storage.delete(old);
             } catch (RuntimeException e) {
-                // The new photo is in place; a leftover file is not worth failing the upload for.
+                // The new photo is in place. Removing it, or the account, clears this one too.
                 log.warn("Old photo {} was left in storage", old);
             }
         }
         return storage.link(path);
     }
 
-    /** Fails if the file cannot be deleted, so that "removed" is never said of a photo still stored. */
-    @Transactional
+    /**
+     * Files first: if they cannot be deleted this fails with the photo still recorded, so that "removed"
+     * is never said of a photo still stored, and it can be tried again.
+     */
     public void remove(UUID userId) {
-        remove(find(userId));
-    }
-
-    void remove(User user) {
-        String path = user.getPhotoPath();
-        if (path != null) {
-            user.setPhotoPath(null);
-            users.saveAndFlush(user);
-            storage.delete(path);
-        }
+        storage.deleteAll(userId.toString());
+        users.swapPhoto(userId, null);
     }
 
     /** "No photo" and "not yours to see" are the same answer. */
-    @Transactional(readOnly = true)
     public String linkFor(UUID viewerId, UUID userId) {
         if (!viewerId.equals(userId)
                 && !bookings.shareARide(viewerId, userId, OffsetDateTime.now().minusHours(24))) {
