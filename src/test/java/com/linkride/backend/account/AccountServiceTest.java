@@ -48,6 +48,8 @@ class AccountServiceTest {
     @Mock private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Mock private UserRepository userRepository;
     @Mock private SupabaseAccounts supabase;
+    @Mock
+    private PhotoStorage photos;
     @Mock private RideRepository rideRepository;
     @Mock private BookingRepository bookingRepository;
     @Mock private VehicleRepository vehicleRepository;

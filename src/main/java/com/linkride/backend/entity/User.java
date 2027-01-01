@@ -63,6 +63,10 @@ public class User {
     @JsonIgnore
     @Column(name = "signed_out_before")
     private OffsetDateTime signedOutBefore;
+    /** Where the profile photo is in storage, if there is one. */
+    @JsonIgnore
+    @Column(name = "photo_path")
+    private String photoPath;
     @Column(name = "gender")
     private String gender;
     @Column(name = "rating")
