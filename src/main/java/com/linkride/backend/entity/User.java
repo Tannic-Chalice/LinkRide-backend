@@ -63,6 +63,10 @@ public class User {
     @JsonIgnore
     @Column(name = "signed_out_before")
     private OffsetDateTime signedOutBefore;
+    /** Where the profile photo is in storage. Changed only by {@code UserRepository.swapPhoto}. */
+    @JsonIgnore
+    @Column(name = "photo_path", updatable = false)
+    private String photoPath;
     @Column(name = "gender")
     private String gender;
     @Column(name = "rating")

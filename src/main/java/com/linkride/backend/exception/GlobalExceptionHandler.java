@@ -138,6 +138,21 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, "DATA_CONFLICT", "The request conflicts with existing data", request, null);
     }
 
+    /** The only thing anyone uploads is a profile photo. */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleTooLarge(Exception e, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "That photo is larger than 2 MB", request, null);
+    }
+
+    /** An upload that is not a file part at all. */
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.multipart.MultipartException.class,
+            org.springframework.web.HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<ErrorResponse> handleNotAnUpload(Exception e, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "The request was not in the expected form",
+                request, null);
+    }
+
     @ExceptionHandler(AccountPausedException.class)
     public ResponseEntity<ErrorResponse> handleAccountPaused(AccountPausedException e, HttpServletRequest request) {
         return build(e.getStatusCode(), "ACCOUNT_PAUSED", e.getReason(), request, null);

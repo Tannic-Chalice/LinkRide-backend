@@ -55,6 +55,7 @@ public class AccountService {
     private final TripLinkRepository tripLinks;
     private final SosEventRepository sosEvents;
     private final AdminLog adminLog;
+    private final PhotoStorage photos;
 
     /**
      * Erases who the student was and keeps what they did, so totals and reports stay right. The login is
@@ -104,6 +105,8 @@ public class AccountService {
         user.setDeletedAt(OffsetDateTime.now());
         userRepository.saveAndFlush(user);
 
+        userRepository.swapPhoto(userId, null);
+        photos.deleteAll(userId.toString());
         supabase.deleteUser(userId);
     }
 

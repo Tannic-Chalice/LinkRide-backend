@@ -1,5 +1,13 @@
 package com.linkride.backend.e2e;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.linkride.backend.college.College;
 import com.linkride.backend.college.CollegeRepository;
@@ -78,6 +86,9 @@ class AppApiTest {
             DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"))
             .withInitScript("e2e-baseline.sql");
 
+    static final List<String> SAVED_PHOTOS = new CopyOnWriteArrayList<>();
+    /** Photo files the server asked storage to remove. */
+    static final List<String> REMOVED_PHOTOS = new CopyOnWriteArrayList<>();
     static final HttpServer OUTSIDE = outsideWorld();
     static final AtomicInteger PHONES = new AtomicInteger(9_200_000);
 
@@ -90,6 +101,7 @@ class AppApiTest {
     static void outside(DynamicPropertyRegistry registry) {
         String url = "http://localhost:" + OUTSIDE.getAddress().getPort();
         registry.add("SUPABASE_URL", () -> url);
+        registry.add("supabase.service-role.key", () -> "service-test");
         registry.add("linkride.google-maps.geocode-base-url", () -> url + "/geocode");
     }
 
@@ -438,6 +450,103 @@ class AppApiTest {
         return "910" + PHONES.incrementAndGet();
     }
 
+    @Test
+    void showsAPhotoOnlyToThePeopleSharingARide() throws IOException {
+        String rider = newUser("Faceowner");
+        String driver = newUser("Facedriver");
+        String stranger = newUser("Onlooker");
+        String photo = "/api/v1/users/" + rider + "/photo";
+
+        String first = ok(upload(rider, png())).get("url").asText();
+        String url = ok(upload(rider, png())).get("url").asText();
+        assertThat(url).contains("/storage/v1/object/sign/profile-photos/" + rider + "/").isNotEqualTo(first);
+        assertThat(REMOVED_PHOTOS).anyMatch(removed -> first.contains(removed));
+
+        assertThat(ok(send(rider, HttpMethod.GET, photo, null)).get("url").asText()).isEqualTo(url);
+        assertThat(status(stranger, photo)).isEqualTo(404);
+        assertThat(status(driver, photo)).isEqualTo(404);
+
+        verifiedCar(driver);
+        String rideId = ok(send(driver, HttpMethod.POST, "/api/v1/rides", Map.of(
+                "pickup", place("Start", CAMPUS_LAT, 77.4652),
+                "destination", place("Campus", CAMPUS_LAT, CAMPUS_LNG),
+                "departureTime", OffsetDateTime.now().plusHours(2).toString(), "offeredSeats", 2)))
+                .get("rideId").asText();
+        ok(send(rider, HttpMethod.POST, "/api/v1/rides/" + rideId + "/bookings", Map.of(
+                "seatsRequested", 1, "pickup", place("Gate", CAMPUS_LAT, 77.4700),
+                "drop", place("Campus", CAMPUS_LAT, CAMPUS_LNG))));
+        UUID ride = UUID.fromString(rideId);
+
+        for (String open : List.of("PENDING", "ACCEPTED", "CHECKED_IN")) {
+            jdbc.update("UPDATE bookings SET status = ? WHERE ride_id = ?", open, ride);
+            assertThat(status(driver, photo)).as(open).isEqualTo(200);
+        }
+        jdbc.update("UPDATE bookings SET status = 'REJECTED' WHERE ride_id = ?", ride);
+        assertThat(status(driver, photo)).isEqualTo(404);
+        jdbc.update("UPDATE bookings SET status = 'COMPLETED' WHERE ride_id = ?", ride);
+        jdbc.update("UPDATE rides SET status = 'COMPLETED', ended_at = now() - interval '23 hours' "
+                + "WHERE ride_id = ?", ride);
+        assertThat(status(driver, photo)).isEqualTo(200);
+        jdbc.update("UPDATE rides SET ended_at = now() - interval '25 hours' WHERE ride_id = ?", ride);
+        assertThat(status(driver, photo)).isEqualTo(404);
+
+        assertThat(send(rider, HttpMethod.DELETE, "/api/v1/account/photo", null).getStatusCode().value())
+                .isEqualTo(204);
+        assertThat(REMOVED_PHOTOS).anyMatch(removed -> url.contains(removed));
+        assertThat(status(rider, photo)).isEqualTo(404);
+
+        ResponseEntity<JsonNode> big = upload(rider, new byte[3 * 1024 * 1024]);
+        assertThat(big.getStatusCode().value()).isEqualTo(400);
+        assertThat(big.getBody().get("message").asText()).isEqualTo("That photo is larger than 2 MB");
+    }
+
+    @Test
+    void letsOnlyTheirOwnCollegesAdminSeeAndRemoveAPhoto() throws IOException {
+        String student = newUser("Pictured");
+        String admin = newUser("Photoadmin");
+        jdbc.update("INSERT INTO college_admins (user_id, college_id, is_owner) "
+                + "SELECT id, college_id, true FROM users WHERE id = ?::uuid", admin);
+        String url = ok(upload(student, png())).get("url").asText();
+        String path = "/api/v1/admin/students/" + student + "/photo";
+
+        assertThat(status(student, path)).isEqualTo(403);
+        assertThat(ok(send(admin, HttpMethod.GET, path, null)).get("url").asText()).isEqualTo(url);
+        assertThat(status(admin, "/api/v1/admin/students/" + UUID.randomUUID() + "/photo")).isEqualTo(404);
+        assertThat(send(admin, HttpMethod.DELETE, path, null).getStatusCode().value()).isEqualTo(204);
+
+        assertThat(REMOVED_PHOTOS).anyMatch(removed -> url.contains(removed));
+        UUID elsewhere = UUID.randomUUID();
+        jdbc.update("INSERT INTO users (id, full_name, college_email, phone_number) VALUES (?, 'Elsewhere', "
+                + "'elsewhere@other.edu', ?)", elsewhere, nextPhone());
+        assertThat(status(admin, "/api/v1/admin/students/" + elsewhere + "/photo")).isEqualTo(404);
+        assertThat(send(student, HttpMethod.PUT, "/api/v1/account/photo", Map.of()).getStatusCode().value())
+                .isEqualTo(400);
+        assertThat(status(student, "/api/v1/users/" + student + "/photo")).isEqualTo(404);
+        assertThat(jdbc.queryForObject("SELECT action FROM admin_actions WHERE target_id = ?::uuid", String.class,
+                student)).isEqualTo("STUDENT_PHOTO_REMOVED");
+    }
+
+    private static byte[] png() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", out);
+        return out.toByteArray();
+    }
+
+    private ResponseEntity<JsonNode> upload(String userId, byte[] picture) {
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("file", new ByteArrayResource(picture) {
+            @Override
+            public String getFilename() {
+                return "me.png";
+            }
+        });
+        return send(userId, HttpMethod.PUT, "/api/v1/account/photo", body);
+    }
+
+    private int status(String userId, String path) {
+        return send(userId, HttpMethod.GET, path, null).getStatusCode().value();
+    }
+
     private String newUser(String name) {
         return save(UUID.randomUUID(), name);
     }
@@ -488,7 +597,13 @@ class AppApiTest {
                 String sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 int status = 200;
                 String reply = "{}";
-                if (path.startsWith("/auth/v1/token?grant_type=refresh_token")) {
+                if (path.startsWith("/storage/v1/object/list/")) {
+                    String folder = sent.replaceAll(".*\"prefix\":\"([^\"]*)\".*", "$1") + "/";
+                    reply = SAVED_PHOTOS.stream()
+                            .filter(saved -> saved.startsWith(folder) && !REMOVED_PHOTOS.contains(saved))
+                            .map(saved -> "{\"name\":\"" + saved.substring(folder.length()) + "\"}")
+                            .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+                } else if (path.startsWith("/auth/v1/token?grant_type=refresh_token")) {
                     if (sent.contains("\"good\"")) {
                         reply = "{\"access_token\":\"new-access\",\"refresh_token\":\"new-refresh\","
                                 + "\"expires_in\":3600,\"user\":{\"id\":\"" + KNOWN_LOGIN + "\"}}";
@@ -502,6 +617,12 @@ class AppApiTest {
                 } else if (path.startsWith("/auth/v1/signup")) {
                     status = 422;
                     reply = "{\"error_code\":\"user_already_exists\",\"msg\":\"User already registered\"}";
+                } else if (path.startsWith("/storage/v1/object/sign/")) {
+                    reply = "{\"signedURL\":\"" + path.substring("/storage/v1".length()) + "?token=t\"}";
+                } else if (path.startsWith("/storage/v1/object/") && exchange.getRequestMethod().equals("DELETE")) {
+                    REMOVED_PHOTOS.add(path.substring("/storage/v1/object/profile-photos/".length()));
+                } else if (path.startsWith("/storage/v1/object/profile-photos/")) {
+                    SAVED_PHOTOS.add(path.substring("/storage/v1/object/profile-photos/".length()));
                 } else if (path.startsWith("/geocode")) {
                     reply = "{\"status\":\"OK\",\"results\":[{\"formatted_address\":"
                             + "\"Nagarbhavi Circle, Bengaluru, Karnataka\","

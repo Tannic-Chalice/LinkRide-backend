@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -146,4 +147,16 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
                                 com.linkride.backend.booking.BookingStatus.NO_SHOW)
             """)
     List<Booking> findRidersForSafety(@Param("rideId") UUID rideId);
+
+    /** Whether one of the two is riding with the other: still open, or completed since {@code since}. */
+    @Query("""
+            SELECT COUNT(b) > 0 FROM Booking b
+            WHERE ((b.passenger.id = :one AND b.ride.driver.id = :other)
+                    OR (b.passenger.id = :other AND b.ride.driver.id = :one))
+              AND (b.status IN (com.linkride.backend.booking.BookingStatus.PENDING,
+                                com.linkride.backend.booking.BookingStatus.ACCEPTED,
+                                com.linkride.backend.booking.BookingStatus.CHECKED_IN)
+                   OR (b.status = com.linkride.backend.booking.BookingStatus.COMPLETED AND b.ride.endedAt > :since))
+            """)
+    boolean shareARide(@Param("one") UUID one, @Param("other") UUID other, @Param("since") OffsetDateTime since);
 }

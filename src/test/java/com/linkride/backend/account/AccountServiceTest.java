@@ -48,6 +48,8 @@ class AccountServiceTest {
     @Mock private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Mock private UserRepository userRepository;
     @Mock private SupabaseAccounts supabase;
+    @Mock
+    private PhotoStorage photos;
     @Mock private RideRepository rideRepository;
     @Mock private BookingRepository bookingRepository;
     @Mock private VehicleRepository vehicleRepository;
@@ -102,6 +104,8 @@ class AccountServiceTest {
         assertThat(student.getGender()).isNull();
         assertThat(student.getCollege()).isSameAs(college);
         assertThat(student.getDeletedAt()).isNotNull();
+        verify(photos).deleteAll(student.getId().toString());
+        verify(userRepository).swapPhoto(student.getId(), null);
         assertThat(car.getNumberPlate()).doesNotContain("KA01");
         assertThat(car.getIsActive()).isFalse();
         verify(holds).keep(student);
