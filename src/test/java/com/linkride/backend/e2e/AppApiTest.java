@@ -333,6 +333,12 @@ class AppApiTest {
                 .getStatusCode().value()).isEqualTo(409);
         ok(send(driver, HttpMethod.POST, booking + "/rating", Map.of("stars", 5)));
 
+        // Each side sees the rating they gave, and only their own.
+        assertThat(ok(send(rider, HttpMethod.GET, booking, null)).get("myRating").get("stars").asInt()).isEqualTo(4);
+        assertThat(ok(send(rider, HttpMethod.GET, "/api/v1/bookings/mine", null)).get(0)
+                .get("myRating").get("tags").get(0).asText()).isEqualTo("On time");
+        assertThat(ok(send(driver, HttpMethod.GET, booking, null)).get("myRating").get("stars").asInt()).isEqualTo(5);
+
         JsonNode driverProfile = ok(send(driver, HttpMethod.GET, "/api/v1/users/me", null));
         assertThat(driverProfile.get("rating").asDouble()).isEqualTo(4.0);
         assertThat(driverProfile.get("ridesShared").asInt()).isEqualTo(1);

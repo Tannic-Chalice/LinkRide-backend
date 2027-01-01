@@ -23,6 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.function.Function;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -151,7 +154,17 @@ public class BookingServiceImpl implements BookingService {
                 ? bookingRepository.findByPassenger_IdAndStatus(passengerId, statusFilter)
                 : bookingRepository.findByPassenger_Id(passengerId);
 
-        return bookings.stream().map(BookingResponse::from).toList();
+        Map<UUID, Rating> mine = ratingRepository.findByRaterId(passengerId).stream()
+                .collect(Collectors.toMap(Rating::getBookingId, Function.identity()));
+        return bookings.stream().map(booking -> withRating(booking, mine.get(booking.getBookingId()))).toList();
+    }
+
+    private static BookingResponse withRating(Booking booking, Rating rating) {
+        BookingResponse response = BookingResponse.from(booking);
+        if (rating != null) {
+            response.setMyRating(BookingResponse.GivenRating.from(rating));
+        }
+        return response;
     }
 
     @Override
@@ -234,7 +247,7 @@ public class BookingServiceImpl implements BookingService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot view this booking");
         }
 
-        return BookingResponse.from(booking);
+        return withRating(booking, ratingRepository.findByBookingIdAndRaterId(bookingId, requesterId).orElse(null));
     }
 
     /**

@@ -13,6 +13,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -56,6 +57,15 @@ public class BookingResponse {
     private OffsetDateTime pickupTime;
     private OffsetDateTime riderPaidAt;
     private OffsetDateTime paymentReceivedAt;
+    /** The rating the person asking has already given for this booking, or null. */
+    private GivenRating myRating;
+
+    public record GivenRating(int stars, List<String> tags) {
+        static GivenRating from(Rating rating) {
+            return new GivenRating(rating.getStars(),
+                    rating.getTags() == null || rating.getTags().isEmpty() ? List.of() : List.of(rating.getTags().split(", ")));
+        }
+    }
 
     public static BookingResponse from(Booking booking) {
         // Phone numbers are shared only while the two still have a ride to coordinate.
