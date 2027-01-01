@@ -32,7 +32,10 @@ public interface BookingService {
     /** Every booking on every ride this person offers. */
     List<BookingResponse> listReceivedBookings(UUID driverId);
 
-    BookingResponse markPaid(UUID passengerId, UUID bookingId);
+    /** {@code request} is null from apps that do not ask how the rider paid. */
+    BookingResponse markPaid(UUID passengerId, UUID bookingId, PaidRequest request);
+
+    BookingResponse markPaymentNotReceived(UUID driverId, UUID bookingId);
 
     BookingResponse markPaymentReceived(UUID driverId, UUID bookingId);
 

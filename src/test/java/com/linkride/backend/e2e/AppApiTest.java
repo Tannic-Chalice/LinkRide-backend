@@ -319,11 +319,31 @@ class AppApiTest {
         ok(send(driver, HttpMethod.POST, "/api/v1/rides/" + rideId + "/complete", null));
 
         assertThat(send(driver, HttpMethod.POST, booking + "/paid", null).getStatusCode().value()).isEqualTo(403);
-        assertThat(ok(send(rider, HttpMethod.POST, booking + "/paid", null)).get("riderPaidAt").isNull()).isFalse();
+        assertThat(send(driver, HttpMethod.POST, booking + "/payment-not-received", null)
+                .getStatusCode().value()).isEqualTo(409);
+        assertThat(send(rider, HttpMethod.POST, booking + "/paid", Map.of("method", "UPI", "reference", "123"))
+                .getStatusCode().value()).isEqualTo(400);
+        JsonNode claim = ok(send(rider, HttpMethod.POST, booking + "/paid",
+                Map.of("method", "UPI", "reference", "123456789012")));
+        assertThat(claim.get("riderPaidAt").isNull()).isFalse();
+        assertThat(claim.get("paymentMethod").asText()).isEqualTo("UPI");
+        assertThat(claim.get("paymentReference").asText()).isEqualTo("123456789012");
+        assertThat(claim.get("paidAmount").asInt()).isEqualTo(claim.get("fareEstimate").asInt()).isPositive();
+
+        assertThat(send(rider, HttpMethod.POST, booking + "/payment-not-received", null)
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(ok(send(driver, HttpMethod.POST, booking + "/payment-not-received", null))
+                .get("paymentDisputedAt").isNull()).isFalse();
+        // An older app sends no body; claiming again still clears the dispute and keeps what was recorded.
+        JsonNode again = ok(send(rider, HttpMethod.POST, booking + "/paid", null));
+        assertThat(again.get("paymentDisputedAt").isNull()).isTrue();
+        assertThat(again.get("paymentMethod").asText()).isEqualTo("UPI");
         assertThat(send(rider, HttpMethod.POST, booking + "/payment-received", null)
                 .getStatusCode().value()).isEqualTo(403);
         assertThat(ok(send(driver, HttpMethod.POST, booking + "/payment-received", null))
                 .get("paymentReceivedAt").isNull()).isFalse();
+        assertThat(send(driver, HttpMethod.POST, booking + "/payment-not-received", null)
+                .getStatusCode().value()).isEqualTo(409);
 
         assertThat(send(rider, HttpMethod.POST, booking + "/rating", Map.of("stars", 9))
                 .getStatusCode().value()).isEqualTo(400);
