@@ -42,7 +42,7 @@ class AuthRateLimitFilterTest {
 
     @Test
     void nonAuthRoute_passesThroughUntouchedRegardlessOfLimit() throws Exception {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60, false);
         when(request.getRequestURI()).thenReturn("/api/v1/rides");
 
         filter.doFilter(request, response, filterChain);
@@ -54,7 +54,7 @@ class AuthRateLimitFilterTest {
 
     @Test
     void withinCapacity_passesThrough() throws Exception {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 3, 3, 60);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 3, 3, 60, false);
         when(request.getRequestURI()).thenReturn("/api/v1/auth/login");
         when(request.getRemoteAddr()).thenReturn("10.0.0.2");
 
@@ -68,7 +68,7 @@ class AuthRateLimitFilterTest {
 
     @Test
     void exceedingCapacity_returns429WithStandardEnvelopeAndRetryAfter() throws Exception {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 42);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 42, false);
         when(request.getRequestURI()).thenReturn("/api/v1/auth/signup");
         when(request.getRemoteAddr()).thenReturn("10.0.0.3");
 
@@ -90,7 +90,7 @@ class AuthRateLimitFilterTest {
 
     @Test
     void differentIps_haveIndependentBuckets() throws Exception {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60, false);
         when(request.getRequestURI()).thenReturn("/api/v1/auth/login");
         when(request.getRemoteAddr()).thenReturn("10.0.0.4", "10.0.0.5");
 
@@ -104,7 +104,7 @@ class AuthRateLimitFilterTest {
     @Test
     void anEncodedOrOpenDeletionPath_isLimitedTheSameAsThePlainOne() throws Exception {
         for (String uri : new String[] {"/api/v1/%61uth/login", "/api/v1/account/erase", "/api/v1/account/%65rase"}) {
-            AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60);
+            AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60, false);
             var first = new org.springframework.mock.web.MockHttpServletResponse();
             var second = new org.springframework.mock.web.MockHttpServletResponse();
 
@@ -113,5 +113,33 @@ class AuthRateLimitFilterTest {
 
             assertThat(second.getStatus()).as(uri).isEqualTo(429);
         }
+    }
+
+    /** On Render every visitor connects through the same proxy, so the address Cloudflare saw is what counts. */
+    @Test
+    void behindCloudflare_eachVisitorHasTheirOwnLimit() throws Exception {
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60, true);
+
+        assertThat(statusFor(filter, "203.0.113.1")).isEqualTo(200);
+        assertThat(statusFor(filter, "203.0.113.2")).isEqualTo(200);
+        assertThat(statusFor(filter, "203.0.113.1")).isEqualTo(429);
+    }
+
+    /** With no Cloudflare in front, anyone can write the header, so it must not open a fresh limit. */
+    @Test
+    void elsewhere_theCloudflareHeaderIsIgnored() throws Exception {
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(objectMapper, 1, 1, 60, false);
+
+        assertThat(statusFor(filter, "203.0.113.1")).isEqualTo(200);
+        assertThat(statusFor(filter, "203.0.113.2")).isEqualTo(429);
+    }
+
+    private int statusFor(AuthRateLimitFilter filter, String visitor) throws Exception {
+        var login = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/v1/auth/login");
+        login.setRemoteAddr("10.0.0.1");
+        login.addHeader("CF-Connecting-IP", visitor);
+        var answer = new org.springframework.mock.web.MockHttpServletResponse();
+        filter.doFilter(login, answer, filterChain);
+        return answer.getStatus();
     }
 }

@@ -27,7 +27,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * backend/docs/phase-5-platform-hardening.md). Every other route already caps abuse to the cost
  * of obtaining a JWT, so this is deliberately not applied globally.
  *
- * <p>In-memory token buckets, keyed by {@link HttpServletRequest#getRemoteAddr()}, do not survive
+ * <p>On Render every request arrives from Render's own proxy, so there the visitor is the address Cloudflare
+ * puts in {@code CF-Connecting-IP}; Cloudflare refuses a request that already carries one. Anywhere else the
+ * header is ignored, since anyone could write it.</p>
+ *
+ * <p>In-memory token buckets, keyed by that address, do not survive
  * a restart or synchronize across multiple instances -- an accepted limitation at LinkRide's
  * current single-instance scale, not solved prematurely with a Redis dependency (see the
  * architecture doc's Future Extensions for §11).</p>
@@ -43,17 +47,21 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final int capacity;
     private final int refillTokens;
     private final int refillPeriodSeconds;
+    private final boolean behindCloudflare;
     private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
 
     public AuthRateLimitFilter(
             ObjectMapper objectMapper,
             @Value("${linkride.ratelimit.auth.capacity:5}") int capacity,
             @Value("${linkride.ratelimit.auth.refill-tokens:5}") int refillTokens,
-            @Value("${linkride.ratelimit.auth.refill-period-seconds:60}") int refillPeriodSeconds) {
+            @Value("${linkride.ratelimit.auth.refill-period-seconds:60}") int refillPeriodSeconds,
+            // Render sets RENDER=true on every service.
+            @Value("${RENDER:false}") boolean behindCloudflare) {
         this.objectMapper = objectMapper;
         this.capacity = capacity;
         this.refillTokens = refillTokens;
         this.refillPeriodSeconds = refillPeriodSeconds;
+        this.behindCloudflare = behindCloudflare;
     }
 
     @Override
@@ -69,7 +77,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        String clientIp = request.getRemoteAddr();
+        String clientIp = clientIp(request);
         Bucket bucket = buckets.computeIfAbsent(clientIp, ip -> newBucket());
 
         if (bucket.tryConsume(1)) {
@@ -81,6 +89,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         response.setHeader("Retry-After", String.valueOf(refillPeriodSeconds));
         ErrorResponseWriter.write(response, objectMapper, HttpStatus.TOO_MANY_REQUESTS.value(),
                 "RATE_LIMITED", "Too many requests. Please try again later.", request);
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        String seenByCloudflare = behindCloudflare ? request.getHeader("CF-Connecting-IP") : null;
+        return seenByCloudflare != null ? seenByCloudflare : request.getRemoteAddr();
     }
 
     private Bucket newBucket() {
