@@ -1,5 +1,7 @@
 package com.linkride.backend.booking;
 
+import com.linkride.backend.notification.NotificationEvent;
+import static org.mockito.Mockito.times;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Set;
@@ -106,6 +108,41 @@ class BookingServiceImplTest {
             return b;
         });
         lenient().when(rideRepository.reserveSeats(eq(rideId), anyInt())).thenReturn(1);
+    }
+
+    private Booking riddenBooking() {
+        Booking booking = new Booking();
+        booking.setBookingId(UUID.randomUUID());
+        booking.setRide(ride);
+        booking.setPassenger(passenger);
+        booking.setPickupLat(12.9);
+        booking.setPickupLng(77.5);
+        booking.setDropLat(12.8);
+        booking.setDropLng(77.6);
+        booking.setStatus(BookingStatus.CHECKED_IN);
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        return booking;
+    }
+
+    @Test
+    void markPaidTwicePublishesOnce() {
+        Booking booking = riddenBooking();
+
+        bookingService.markPaid(passengerId, booking.getBookingId(), new PaidRequest(PaymentMethod.CASH, null));
+        bookingService.markPaid(passengerId, booking.getBookingId(), new PaidRequest(PaymentMethod.UPI, null));
+
+        assertThat(booking.getPaymentMethod()).isEqualTo(PaymentMethod.CASH);
+        verify(eventPublisher, times(1)).publishEvent(any(NotificationEvent.class));
+    }
+
+    @Test
+    void notReceivedWithoutAClaimIsRefused() {
+        Booking booking = riddenBooking();
+
+        assertThatThrownBy(() -> bookingService.markPaymentNotReceived(driverId, booking.getBookingId()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(eventPublisher, never()).publishEvent(any(NotificationEvent.class));
     }
 
     private static College college() {

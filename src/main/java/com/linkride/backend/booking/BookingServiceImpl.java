@@ -175,13 +175,25 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
-    public BookingResponse markPaid(UUID passengerId, UUID bookingId) {
+    public BookingResponse markPaid(UUID passengerId, UUID bookingId, PaidRequest request) {
         Booking booking = ridden(bookingId);
         if (!booking.getPassenger().getId().equals(passengerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the rider can say they paid");
         }
-        if (booking.getRiderPaidAt() == null) {
+        // A repeat of the same claim changes nothing; one made after a dispute is a new claim.
+        if (booking.getRiderPaidAt() == null || booking.getPaymentDisputedAt() != null) {
             booking.setRiderPaidAt(OffsetDateTime.now());
+            booking.setPaymentDisputedAt(null);
+            if (request != null && request.method() != null) {
+                booking.setPaymentMethod(request.method());
+                booking.setPaymentReference(request.reference());
+            }
+            recordAmount(booking);
+            eventPublisher.publishEvent(new NotificationEvent(
+                    booking.getRide().getDriver().getId(), NotificationCategory.RIDE, "PAYMENT_CLAIMED",
+                    booking.getPassenger().getFullName() + " says they paid",
+                    "Check that it arrived, then confirm it.",
+                    "BOOKING", booking.getBookingId()));
         }
         return BookingResponse.from(booking);
     }
@@ -195,8 +207,36 @@ public class BookingServiceImpl implements BookingService {
         }
         if (booking.getPaymentReceivedAt() == null) {
             booking.setPaymentReceivedAt(OffsetDateTime.now());
+            recordAmount(booking);
         }
         return BookingResponse.from(booking);
+    }
+
+    @Override
+    @Transactional
+    public BookingResponse markPaymentNotReceived(UUID driverId, UUID bookingId) {
+        Booking booking = ridden(bookingId);
+        if (!booking.getRide().getDriver().getId().equals(driverId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
+        }
+        if (booking.getRiderPaidAt() == null || booking.getPaymentReceivedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is no payment to question");
+        }
+        if (booking.getPaymentDisputedAt() == null) {
+            booking.setPaymentDisputedAt(OffsetDateTime.now());
+            eventPublisher.publishEvent(new NotificationEvent(
+                    booking.getPassenger().getId(), NotificationCategory.RIDE, "PAYMENT_NOT_RECEIVED",
+                    booking.getRide().getDriver().getFullName() + " has not received your payment",
+                    "Check with your driver and pay again if it did not go through.",
+                    "BOOKING", booking.getBookingId()));
+        }
+        return BookingResponse.from(booking);
+    }
+
+    private static void recordAmount(Booking booking) {
+        if (booking.getPaidAmount() == null) {
+            booking.setPaidAmount(BookingResponse.fare(booking));
+        }
     }
 
     @Override

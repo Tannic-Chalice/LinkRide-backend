@@ -34,8 +34,15 @@ public class AfterRideController {
     }
 
     @PostMapping("/{bookingId}/paid")
-    public BookingResponse paid(@PathVariable UUID bookingId, Authentication authentication) {
-        return bookings.markPaid(UUID.fromString(authentication.getName()), bookingId);
+    public BookingResponse paid(@PathVariable UUID bookingId,
+                                @Valid @RequestBody(required = false) PaidRequest payment,
+                                Authentication authentication) {
+        return bookings.markPaid(UUID.fromString(authentication.getName()), bookingId, payment);
+    }
+
+    @PostMapping("/{bookingId}/payment-not-received")
+    public BookingResponse paymentNotReceived(@PathVariable UUID bookingId, Authentication authentication) {
+        return bookings.markPaymentNotReceived(UUID.fromString(authentication.getName()), bookingId);
     }
 
     @PostMapping("/{bookingId}/payment-received")

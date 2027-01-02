@@ -57,6 +57,10 @@ public class BookingResponse {
     private OffsetDateTime pickupTime;
     private OffsetDateTime riderPaidAt;
     private OffsetDateTime paymentReceivedAt;
+    private PaymentMethod paymentMethod;
+    private String paymentReference;
+    private BigDecimal paidAmount;
+    private OffsetDateTime paymentDisputedAt;
     /** The rating the person asking has already given for this booking, or null. */
     private GivenRating myRating;
 
@@ -83,6 +87,10 @@ public class BookingResponse {
                         booking.getRide().getDepartureTime(), geometry, pickup.cumulativeDistanceMeters()))
                 .riderPaidAt(booking.getRiderPaidAt())
                 .paymentReceivedAt(booking.getPaymentReceivedAt())
+                .paymentMethod(booking.getPaymentMethod())
+                .paymentReference(booking.getPaymentReference())
+                .paidAmount(booking.getPaidAmount())
+                .paymentDisputedAt(booking.getPaymentDisputedAt())
                 .bookingId(booking.getBookingId())
                 .rideId(booking.getRide().getRideId())
                 .passengerId(booking.getPassenger().getId())
@@ -100,9 +108,13 @@ public class BookingResponse {
                 .cancelledAt(booking.getCancelledAt())
                 .cancelledBy(booking.getCancelledBy())
                 .ride(rideSummary(booking.getRide(), active))
-                .fareEstimate(FareCalculator.estimate(
-                        booking.getRide().getRouteGeometry(), booking, FareSettings.driverCostPerKm(booking.getRide().getDriver())))
+                .fareEstimate(fare(booking))
                 .build();
+    }
+
+    static BigDecimal fare(Booking booking) {
+        return FareCalculator.estimate(booking.getRide().getRouteGeometry(), booking,
+                FareSettings.driverCostPerKm(booking.getRide().getDriver()));
     }
 
     private static BookingRideSummaryDto rideSummary(Ride ride, boolean active) {

@@ -18,6 +18,7 @@ import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -89,6 +90,21 @@ public class Booking {
 
     @Column(name = "payment_received_at")
     private OffsetDateTime paymentReceivedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 8)
+    private PaymentMethod paymentMethod;
+
+    @Column(name = "payment_reference", length = 12)
+    private String paymentReference;
+
+    /** The fare when either side first answered, so a later price change does not rewrite the record. */
+    @Column(name = "paid_amount", precision = 10, scale = 2)
+    private BigDecimal paidAmount;
+
+    /** When the driver said it had not arrived; cleared when the rider claims again. */
+    @Column(name = "payment_disputed_at")
+    private OffsetDateTime paymentDisputedAt;
 
     @Version
     @Column(name = "version", nullable = false)

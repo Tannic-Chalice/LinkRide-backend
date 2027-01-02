@@ -102,6 +102,7 @@ public class AccountService {
         user.setCollegeEmail("deleted-" + userId + "@deleted.invalid");
         user.setPhoneNumber("x" + randomSuffix(12));
         user.setGender(null);
+        user.setUpiId(null);
         user.setDeletedAt(OffsetDateTime.now());
         userRepository.saveAndFlush(user);
 

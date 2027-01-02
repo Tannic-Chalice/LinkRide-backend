@@ -33,7 +33,7 @@ public class ProfileController {
 
     public record Profile(UUID id, String fullName, String collegeEmail, String phoneNumber, String gender,
                           BigDecimal rating, long ridesShared, int saved, boolean paused,
-                          OffsetDateTime pausedUntil) {
+                          OffsetDateTime pausedUntil, String upiId) {
     }
 
     private final UserRepository users;
@@ -59,6 +59,9 @@ public class ProfileController {
         if (gender != null) {
             user.setGender(gender);
         }
+        if (update.upiId() != null) {
+            user.setUpiId(update.upiId().isEmpty() ? null : update.upiId());
+        }
         return profile(users.saveAndFlush(user));
     }
 
@@ -80,7 +83,7 @@ public class ProfileController {
         return new Profile(user.getId(), user.getFullName(), user.getCollegeEmail(), user.getPhoneNumber(),
                 titleCase(user.getGender()), user.getAverageRating(),
                 shared.stream().map(BookingResponse::getRideId).distinct().count(), saved, paused,
-                paused && !user.isBlocked() ? user.getSuspendedUntil() : null);
+                paused && !user.isBlocked() ? user.getSuspendedUntil() : null, user.getUpiId());
     }
 
     private static String titleCase(String gender) {
