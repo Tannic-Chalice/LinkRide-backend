@@ -69,7 +69,7 @@ class MeetingPointFinderTest {
                 Roads.polyline(Roads.at(0, 0), CAMPUS), 20_000, 2400 + detourSeconds));
         StopRouter router = new StopRouter(routeProvider, waypoints, bookings, new RouteGeometryBuilder(),
                 new MatchingProperties());
-        finder = new MeetingPointFinder(router, new NoHubs(), new MatchingProperties(), users,
+        finder = new MeetingPointFinder(router, (road, rider) -> java.util.List.of(), new MatchingProperties(), users,
                 new RouteGeometryBuilder());
     }
 

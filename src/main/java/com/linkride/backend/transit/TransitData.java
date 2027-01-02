@@ -31,11 +31,12 @@ public class TransitData {
     }
 
     private final Network metro;
-    private final Network bus;
+    // Large, and only needed when the timetabled source cannot answer, so read on first use.
+    private Network bus;
 
     @Autowired
     public TransitData() {
-        this(load("transit/metro.json.gz"), load("transit/bus.json.gz"));
+        this(load("transit/metro.json.gz"), null);
     }
 
     TransitData(Network metro, Network bus) {
@@ -47,7 +48,10 @@ public class TransitData {
         return metro;
     }
 
-    Network bus() {
+    synchronized Network bus() {
+        if (bus == null) {
+            bus = load("transit/bus.json.gz");
+        }
         return bus;
     }
 
