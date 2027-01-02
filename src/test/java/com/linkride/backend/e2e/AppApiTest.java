@@ -1,5 +1,6 @@
 package com.linkride.backend.e2e;
 
+import java.util.concurrent.locks.LockSupport;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.io.ByteArrayOutputStream;
@@ -103,6 +104,7 @@ class AppApiTest {
         registry.add("SUPABASE_URL", () -> url);
         registry.add("supabase.service-role.key", () -> "service-test");
         registry.add("linkride.google-maps.geocode-base-url", () -> url + "/geocode");
+        registry.add("linkride.geocode.photon-url", () -> url + "/photon");
     }
 
     @Autowired
@@ -256,12 +258,17 @@ class AppApiTest {
     @Test
     void findsAddressesAndNamesAPoint() {
         String me = newUser("Searcher");
-        JsonNode places = ok(send(me, HttpMethod.GET, "/api/v1/geocode?query=nagarbhavi", null));
-        assertThat(places.get(0).get("name").asText()).isEqualTo("Nagarbhavi Circle");
-        assertThat(places.get(0).get("address").asText()).isEqualTo("Nagarbhavi Circle, Bengaluru, Karnataka");
-        assertThat(places.get(0).get("latitude").asDouble()).isEqualTo(12.96);
+        JsonNode places = ok(send(me, HttpMethod.GET, "/api/v1/geocode?query=nagar", null));
+        assertThat(places.get(0).get("name").asText()).isEqualTo("RR Nagar Arch");
+        assertThat(places.get(0).get("address").asText()).isEqualTo("RR Nagar Arch, Bengaluru");
+        assertThat(places.get(0).get("latitude").asDouble()).isEqualTo(12.97);
+        assertThat(places.get(0).get("longitude").asDouble()).isEqualTo(77.51);
 
-        assertThat(ok(send(me, HttpMethod.GET, "/api/v1/geocode?lat=12.96&lng=77.5", null)).get(0)
+        assertThat(ok(send(me, HttpMethod.GET, "/api/v1/geocode?lat=12.97&lng=77.51", null)).get(0)
+                .get("name").asText()).isEqualTo("RR Nagar Arch");
+
+        // Google answers when OpenStreetMap finds nothing.
+        assertThat(ok(send(me, HttpMethod.GET, "/api/v1/geocode?query=google-only", null)).get(0)
                 .get("name").asText()).isEqualTo("Nagarbhavi Circle");
     }
 
@@ -409,7 +416,12 @@ class AppApiTest {
         ok(send(me, HttpMethod.POST, "/api/v1/reports",
                 Map.of("reason", "ACCOUNT_HELP", "details", "Why am I paused?")));
 
+        // The notification is written in the background, after the report is saved.
         JsonNode inbox = ok(send(admin, HttpMethod.GET, "/api/v1/notifications", null)).get("content");
+        for (int tries = 0; inbox.isEmpty() && tries < 50; tries++) {
+            LockSupport.parkNanos(100_000_000);
+            inbox = ok(send(admin, HttpMethod.GET, "/api/v1/notifications", null)).get("content");
+        }
         assertThat(inbox.toString()).contains("Writer", "Why am I paused?");
         assertThat(send(me, HttpMethod.POST, "/api/v1/reports", Map.of("reason", "ACCOUNT_HELP"))
                 .getStatusCode().value()).isEqualTo(400);
@@ -674,6 +686,11 @@ class AppApiTest {
                     REMOVED_PHOTOS.add(path.substring("/storage/v1/object/profile-photos/".length()));
                 } else if (path.startsWith("/storage/v1/object/profile-photos/")) {
                     SAVED_PHOTOS.add(path.substring("/storage/v1/object/profile-photos/".length()));
+                } else if (path.startsWith("/photon/")) {
+                    // "google-only" stands for a place OpenStreetMap does not have.
+                    reply = path.contains("google-only") ? "{\"features\":[]}"
+                            : "{\"features\":[{\"geometry\":{\"coordinates\":[77.51,12.97]},"
+                            + "\"properties\":{\"name\":\"RR Nagar Arch\",\"city\":\"Bengaluru\"}}]}";
                 } else if (path.startsWith("/geocode")) {
                     reply = "{\"status\":\"OK\",\"results\":[{\"formatted_address\":"
                             + "\"Nagarbhavi Circle, Bengaluru, Karnataka\","
