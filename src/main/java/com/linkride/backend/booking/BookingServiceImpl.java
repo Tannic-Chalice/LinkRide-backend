@@ -14,6 +14,10 @@ import com.linkride.backend.safety.Visibility;
 import com.linkride.backend.discovery.meeting.StopRouter;
 import com.linkride.backend.route.geometry.LatLng;
 import com.linkride.backend.route.geometry.RouteGeometry;
+import com.linkride.backend.route.geometry.RouteEtaCalculator;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -118,7 +122,8 @@ public class BookingServiceImpl implements BookingService {
         booking.setDropLabel(request.getDropLabel());
         if (ride.getRouteGeometry() != null) {
             // Only to tell the driver what it costs. Accepting works it out again.
-            routedWith(ride, booking).ifPresent(routed -> booking.setAddedSeconds(added(ride, routed)));
+            routedWith(ride, booking).ifPresent(routed -> usedSeconds(ride)
+                    .ifPresent(used -> booking.setAddedSeconds(added(used, routed))));
         }
 
         Booking saved;
@@ -366,10 +371,8 @@ public class BookingServiceImpl implements BookingService {
         }
 
         if (ride.getRouteGeometry() != null) {
-            StopRouter.StopRoute routed = routedWith(ride, booking)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                            "Could not check the route just now. Try again in a minute"));
-            int added = added(ride, routed);
+            StopRouter.StopRoute routed = routedWith(ride, booking).orElseThrow(BookingServiceImpl::routerDown);
+            int added = added(usedSeconds(ride).orElseThrow(BookingServiceImpl::routerDown), routed);
             if (!stopRouter.fits(ride, added, routed.extraSeconds())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This would take you over your detour limit");
             }
@@ -502,8 +505,11 @@ public class BookingServiceImpl implements BookingService {
         }
 
         if (hadASeat) {
+            List<Booking> others = stopRouter.riders(ride);
+            List<OffsetDateTime> pickups = others.stream().map(other -> pickupAt(ride, other)).toList();
             stopRouter.reroute(ride);
             rideRepository.saveAndFlush(ride);
+            tellThoseNowPickedUpEarlier(ride, others, pickups);
             if (!waitingDuringRide) {
                 rideRepository.releaseSeats(ride.getRideId(), booking.getSeatsRequested());
             }
@@ -533,7 +539,47 @@ public class BookingServiceImpl implements BookingService {
                         - road.nearestPoint(booking.getPickupLat(), booking.getPickupLng()).cumulativeDistanceMeters()));
     }
 
-    private static int added(Ride ride, StopRouter.StopRoute routed) {
-        return Math.max(0, routed.extraSeconds() - StopRouter.usedSeconds(ride));
+    private static int added(int usedSeconds, StopRouter.StopRoute routed) {
+        return Math.max(0, routed.extraSeconds() - usedSeconds);
+    }
+
+    // Asked of the router, because the road may still go through a stop that has since been cancelled.
+    private Optional<Integer> usedSeconds(Ride ride) {
+        List<LatLng> stops = stopRouter.agreedStops(ride);
+        if (stops.isEmpty()) {
+            return Optional.of(0);
+        }
+        return stopRouter.route(ride, stops).map(route -> Math.max(0, route.extraSeconds()));
+    }
+
+    private static ResponseStatusException routerDown() {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Could not check the route just now. Try again in a minute");
+    }
+
+    private static OffsetDateTime pickupAt(Ride ride, Booking booking) {
+        RouteGeometry road = ride.getRouteGeometry();
+        if (road == null || ride.getDepartureTime() == null) {
+            return ride.getDepartureTime();
+        }
+        return RouteEtaCalculator.etaAt(ride.getDepartureTime(), road,
+                road.nearestPoint(booking.getPickupLat(), booking.getPickupLng()).cumulativeDistanceMeters());
+    }
+
+    private void tellThoseNowPickedUpEarlier(Ride ride, List<Booking> riders, List<OffsetDateTime> before) {
+        for (int i = 0; i < riders.size(); i++) {
+            Booking rider = riders.get(i);
+            OffsetDateTime now = pickupAt(ride, rider);
+            if (now == null || !now.isBefore(before.get(i).minusMinutes(3))) {
+                continue;
+            }
+            String time = now.atZoneSameInstant(ZoneId.of("Asia/Kolkata"))
+                    .format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
+            eventPublisher.publishEvent(new NotificationEvent(
+                    rider.getPassenger().getId(), NotificationCategory.BOOKING, "PICKUP_EARLIER",
+                    "Your pickup is earlier",
+                    "The route changed. Be at your pickup by " + time + ".",
+                    "BOOKING", rider.getBookingId()));
+        }
     }
 }

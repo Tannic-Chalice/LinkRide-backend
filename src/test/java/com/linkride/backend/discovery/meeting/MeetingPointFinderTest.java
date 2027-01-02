@@ -55,6 +55,8 @@ class MeetingPointFinderTest {
     private final College college = new College();
     // How much longer the router says the ride takes with the stop in it.
     private int detourSeconds = 120;
+    // An app from before meeting points does not say it can show them.
+    private Boolean meetingPoints = true;
 
     @BeforeEach
     void setUp() {
@@ -106,6 +108,7 @@ class MeetingPointFinderTest {
         request.setDestination(point(to));
         request.setDesiredDepartureTime(at);
         request.setPassengerCount(1);
+        request.setMeetingPoints(meetingPoints);
         return finder.find(PassengerSearchContext.builder().passengerId(passengerId).request(request).build(), rides);
     }
 
@@ -166,6 +169,82 @@ class MeetingPointFinderTest {
         lenient().when(routeProvider.computeRoute(any(), any(), any()))
                 .thenReturn(RouteResult.pending(RouteFailureReason.values()[0]));
         assertThat(searchFrom(3000, toCampus())).isEmpty();
+    }
+
+    @Test
+    void givesUpOnARouterThatKeepsFailing() {
+        lenient().when(routeProvider.computeRoute(any(), any(), any()))
+                .thenReturn(RouteResult.pending(RouteFailureReason.values()[0]));
+        List<Ride> rides = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            rides.add(toCampus());
+        }
+        searchFrom(3000, rides.toArray(Ride[]::new));
+        verify(routeProvider, times(2)).computeRoute(any(), any(), any());
+    }
+
+    @Test
+    void triesFurtherRidesWhenTheNearestHaveNoDetourLeft() {
+        List<Ride> rides = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            Ride full = toCampus();
+            full.getPickup().setName("full");
+            full.setMaxDetourMinutes(5);
+            full.setEstimatedDurationSeconds(2400 + 300);
+            rides.add(full);
+        }
+        Ride free = toCampus();
+        rides.add(free);
+        lenient().when(routeProvider.computeRoute(any(), any(), any())).thenAnswer(call -> {
+            boolean full = "full".equals(call.<GeoPointDto>getArgument(0).getName());
+            return RouteResult.ready(Roads.polyline(Roads.at(0, 0), CAMPUS), 20_000, 2400 + (full ? 600 : 120));
+        });
+
+        assertThat(searchFrom(3000, rides.toArray(Ride[]::new))).extracting(offer -> offer.ride().getRideId())
+                .contains(free.getRideId());
+    }
+
+    @Test
+    void neverOffersAPickupTheRiderCannotReachInTime() {
+        Ride gone = toCampus();
+        gone.setDepartureTime(OffsetDateTime.now().minusHours(1));
+
+        assertThat(search(Roads.at(10_000, 3000), CAMPUS, OffsetDateTime.now().plusMinutes(10), List.of(gone)))
+                .isEmpty();
+    }
+
+    @Test
+    void neverHandsOutAnotherRidersDoor() {
+        Ride ride = toCampus();
+        LatLng someonesDoor = Roads.at(10_050, 780);
+        com.linkride.backend.booking.Booking booking = new com.linkride.backend.booking.Booking();
+        booking.setStatus(com.linkride.backend.booking.BookingStatus.ACCEPTED);
+        booking.setPickupLat(someonesDoor.lat());
+        booking.setPickupLng(someonesDoor.lng());
+        booking.setDropLat(CAMPUS.lat());
+        booking.setDropLng(CAMPUS.lng());
+        lenient().when(bookings.findByRide_RideId(ride.getRideId())).thenReturn(List.of(booking));
+
+        // Stopping at that door costs nothing, so it would win if it were on offer.
+        lenient().when(routeProvider.computeRoute(any(), any(), any())).thenAnswer(call -> {
+            List<GeoPointDto> through = call.getArgument(1);
+            boolean onlyTheDoor = through.stream().allMatch(stop -> stop.getLatitude() == someonesDoor.lat());
+            return RouteResult.ready(Roads.polyline(Roads.at(0, 0), CAMPUS), 20_000,
+                    2400 + (onlyTheDoor ? 0 : 200));
+        });
+
+        assertThat(searchFrom(800, ride)).hasSize(1).noneMatch(offer -> offer.point().equals(someonesDoor));
+    }
+
+    @Test
+    void anOlderAppIsOnlyOfferedWhatItCanWalkTo() {
+        meetingPoints = null;
+
+        // Far from the road, the only thing it can be told is "the driver comes to your door".
+        assertThat(searchFrom(3000, toCampus()))
+                .allMatch(offer -> offer.leg().mode() == RiderTime.Mode.WALK);
+        assertThat(searchFrom(300, toCampus())).singleElement()
+                .satisfies(offer -> assertThat(offer.leg().mode()).isEqualTo(RiderTime.Mode.WALK));
     }
 
     @Test

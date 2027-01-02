@@ -244,7 +244,9 @@ public class BoardingServiceImpl implements BoardingService {
     public BookingResponse markNoShow(UUID driverId, UUID bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        // The ride is held before the booking is written, the order cancel and complete use.
         Ride ride = booking.getRide();
+        rideRepository.lockById(ride.getRideId());
 
         if (!ride.getDriver().getId().equals(driverId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
@@ -263,7 +265,7 @@ public class BoardingServiceImpl implements BoardingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking was already updated by another request");
         }
 
-        rideRepository.lockById(ride.getRideId()).ifPresent(stopRouter::reroute);
+        stopRouter.reroute(ride);
 
         eventPublisher.publishEvent(new NotificationEvent(
                 booking.getPassenger().getId(), NotificationCategory.BOARDING, "BOOKING_NO_SHOW",

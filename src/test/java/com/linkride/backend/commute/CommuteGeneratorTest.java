@@ -111,6 +111,17 @@ class CommuteGeneratorTest {
     }
 
     @Test
+    void repeatsKeepTheDriversDetourLimit() {
+        first.setMaxDetourMinutes(0);
+
+        generator.generate(NOW);
+
+        ArgumentCaptor<RideCreateRequest> request = ArgumentCaptor.forClass(RideCreateRequest.class);
+        verify(rideService).createRide(any(), request.capture());
+        assertThat(request.getValue().getMaxDetourMinutes()).isZero();
+    }
+
+    @Test
     void repeatsOfASameGenderRideStaySameGender() {
         first.setSameGenderOnly(true);
 

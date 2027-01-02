@@ -95,6 +95,8 @@ class BookingConcurrencyTest {
     private com.linkride.backend.route.RouteProvider routeProvider;
 
     @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired
     private RideRepository rideRepository;
     @Autowired
     private BookingRepository bookingRepository;
@@ -216,6 +218,24 @@ class BookingConcurrencyTest {
         Ride reloaded = rideRepository.findById(ride.getRideId()).orElseThrow();
         assertThat(reloaded.getEstimatedDurationSeconds()).isEqualTo(1440);
         assertThat(reloaded.getAvailableSeats()).isEqualTo(1);
+    }
+
+    @Test
+    void savingARoad_doesNotPutBackASeatSomeoneElseTook() {
+        User driver = persistUser();
+        Ride ride = persistRide(driver, persistVehicle(driver), 3);
+        var inItsOwn = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        inItsOwn.setPropagationBehavior(
+                org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(outer -> {
+            Ride stale = rideRepository.findById(ride.getRideId()).orElseThrow();
+            stale.getStatus();
+            inItsOwn.executeWithoutResult(inner -> rideRepository.reserveSeats(ride.getRideId(), 1));
+            stale.setEstimatedDurationSeconds(999);
+        });
+
+        assertThat(rideRepository.findById(ride.getRideId()).orElseThrow().getAvailableSeats()).isEqualTo(2);
     }
 
     @Test

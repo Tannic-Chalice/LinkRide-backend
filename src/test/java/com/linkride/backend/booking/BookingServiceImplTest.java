@@ -242,6 +242,37 @@ class BookingServiceImplTest {
     }
 
     @Test
+    void acceptBooking_doesNotCountAStopNobodyIsUsing() {
+        giveTheRideARoad();
+        ride.setMaxDetourMinutes(10);
+        // A rider cancelled while the router was down, so the road still goes their way.
+        ride.setEstimatedDurationSeconds(1500);
+        Booking booking = waitingBooking(BookingStatus.PENDING);
+        routerSays(1740);
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .hasMessageContaining("over your detour limit");
+    }
+
+    @Test
+    void cancelBooking_tellsARiderWhosePickupIsNowEarlier() {
+        giveTheRideARoad();
+        ride.setRouteGeometry(new com.linkride.backend.route.geometry.RouteGeometryBuilder().build(ROAD, 10_000, 2400));
+        ride.setEstimatedDurationSeconds(2400);
+        Booking leaving = waitingBooking(BookingStatus.ACCEPTED);
+        Booking staying = waitingBooking(BookingStatus.ACCEPTED);
+        staying.getPassenger();
+        when(bookingRepository.findByRide_RideId(rideId)).thenAnswer(call -> List.of(leaving, staying));
+        routerSays(1200);
+
+        bookingService.cancelBooking(passengerId, leaving.getBookingId());
+
+        ArgumentCaptor<NotificationEvent> sent = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(eventPublisher, times(2)).publishEvent(sent.capture());
+        assertThat(sent.getAllValues()).extracting(NotificationEvent::type).contains("PICKUP_EARLIER");
+    }
+
+    @Test
     void acceptBooking_routerDown_is503() {
         giveTheRideARoad();
         Booking booking = waitingBooking(BookingStatus.PENDING);

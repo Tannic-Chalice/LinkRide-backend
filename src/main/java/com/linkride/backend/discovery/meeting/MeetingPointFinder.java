@@ -62,6 +62,31 @@ public class MeetingPointFinder {
     private record Promising(Ride ride, NearestPointOnRoute campusEnd, List<Candidate> candidates) {
     }
 
+    /** How much more one search may ask of the router. */
+    private static final class RouterBudget {
+
+        private final long deadline;
+        private final int maxFailures;
+        private int calls;
+        private int failures;
+
+        private RouterBudget(MatchingProperties properties) {
+            deadline = System.nanoTime() + Duration.ofSeconds(properties.getRoutingBudgetSeconds()).toNanos();
+            maxFailures = properties.getMaxRouterFailures();
+            calls = properties.getMaxRouterCalls();
+        }
+
+        private boolean spent() {
+            return calls <= 0 || failures >= maxFailures || System.nanoTime() > deadline;
+        }
+
+        private void used(boolean answered) {
+            calls--;
+            // Only failures in a row say the router is down.
+            failures = answered ? 0 : failures + 1;
+        }
+    }
+
     private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
     // The campus end of a rider's trip has to be on the driver's road.
     private static final double CAMPUS_END_METERS = 1000;
@@ -85,15 +110,22 @@ public class MeetingPointFinder {
 
         Comparator<Candidate> best = Comparator.comparing(Candidate::further)
                 .thenComparingDouble(Candidate::estimate);
-        List<MeetingOffer> offers = rides.stream()
+        List<Promising> nearest = rides.stream()
                 .filter(ride -> ride.getAvailableSeats() >= request.getPassengerCount())
                 .map(ride -> promising(ride, request, riderEnd, campusEnd, toCampus, best))
                 .flatMap(Optional::stream)
                 .sorted(Comparator.comparing((Promising found) -> found.candidates().get(0), best))
-                .limit(properties.getMaxRoutedRides())
-                .map(found -> offer(found, campusEnd, toCampus))
-                .flatMap(Optional::stream)
                 .toList();
+
+        // A ride that turns out not to fit does not use up one of the places.
+        RouterBudget budget = new RouterBudget(properties);
+        List<MeetingOffer> offers = new ArrayList<>();
+        for (Promising found : nearest) {
+            if (offers.size() == properties.getMaxRoutedRides() || budget.spent()) {
+                break;
+            }
+            offer(found, campusEnd, toCampus, budget).ifPresent(offers::add);
+        }
 
         Comparator<MeetingOffer> soonest = Comparator.comparing(MeetingOffer::reachTime);
         List<MeetingOffer> results = new ArrayList<>(
@@ -121,8 +153,7 @@ public class MeetingPointFinder {
         int usualMinutes = tolerance != null ? tolerance : properties.getPickupTimeToleranceMinutes();
         OffsetDateTime wanted = request.getDesiredDepartureTime();
 
-        List<LatLng> points = new ArrayList<>(
-                CandidatePoints.of(road, riderEnd, stopRouter.agreedStops(ride), properties));
+        List<LatLng> points = new ArrayList<>(CandidatePoints.of(road, riderEnd, List.of(), properties));
         points.addAll(hubs.near(road, riderEnd));
 
         List<Candidate> candidates = new ArrayList<>();
@@ -148,6 +179,16 @@ public class MeetingPointFinder {
             if (!usual && !further) {
                 continue;
             }
+            // The rider has to be able to get there before the driver does.
+            if (boards.isBefore(OffsetDateTime.now().plusSeconds(
+                    toCampus ? Math.round(leg.minutes() * 60) : 0))) {
+                continue;
+            }
+            // An older app calls every match a walk from the rider's own door.
+            if (!Boolean.TRUE.equals(request.getMeetingPoints())
+                    && (leg.mode() != RiderTime.Mode.WALK || !usual)) {
+                continue;
+            }
             // Off the road and back at about 20 km/h.
             double detourGuess = 2 * onRoad.distanceMeters() / 1000 / 20 * 60;
             candidates.add(new Candidate(at, leg, !usual,
@@ -160,16 +201,23 @@ public class MeetingPointFinder {
         return Optional.of(new Promising(ride, campus, candidates));
     }
 
-    private Optional<MeetingOffer> offer(Promising found, LatLng campusEnd, boolean toCampus) {
+    private Optional<MeetingOffer> offer(Promising found, LatLng campusEnd, boolean toCampus,
+                                         RouterBudget budget) {
         Ride ride = found.ride();
         int used = StopRouter.usedSeconds(ride);
         List<LatLng> agreed = stopRouter.agreedStops(ride);
+        // With no detour time left, one try is enough to see whether the nearest point is free.
+        boolean full = ride.getMaxDetourMinutes() > 0 && used >= ride.getMaxDetourMinutes() * 60;
         List<MeetingOffer> offers = new ArrayList<>();
         for (Candidate candidate : found.candidates().stream()
-                .limit(properties.getRoutedCandidatesPerRide()).toList()) {
+                .limit(full ? 1 : properties.getRoutedCandidatesPerRide()).toList()) {
+            if (budget.spent()) {
+                break;
+            }
             List<LatLng> stops = new ArrayList<>(agreed);
             stops.add(candidate.point());
             StopRouter.StopRoute routed = stopRouter.route(ride, stops).orElse(null);
+            budget.used(routed != null);
             if (routed == null) {
                 continue;
             }

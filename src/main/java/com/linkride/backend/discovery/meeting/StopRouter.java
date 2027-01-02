@@ -80,6 +80,9 @@ public class StopRouter {
     /** Makes this the ride's road. The caller saves the ride. */
     public void apply(Ride ride, StopRoute stopRoute) {
         RouteResult route = stopRoute.route();
+        if (ride.getBaseDurationSeconds() == null) {
+            ride.setBaseDurationSeconds(ride.getEstimatedDurationSeconds());
+        }
         ride.setRoutePolyline(route.getPolyline());
         ride.setEstimatedDistanceMeters(route.getDistanceMeters());
         ride.setEstimatedDurationSeconds(route.getDurationSeconds());
@@ -92,11 +95,17 @@ public class StopRouter {
                 ? ride.getBaseDurationSeconds() : ride.getEstimatedDurationSeconds();
     }
 
-    /** The meeting points of riders who have a seat. */
-    public List<LatLng> agreedStops(Ride ride) {
+    /** The riders who have a seat. */
+    public List<Booking> riders(Ride ride) {
         return bookings.findByRide_RideId(ride.getRideId()).stream()
                 .filter(booking -> booking.getStatus() == BookingStatus.ACCEPTED
                         || booking.getStatus() == BookingStatus.CHECKED_IN)
+                .toList();
+    }
+
+    /** The meeting points of riders who have a seat. */
+    public List<LatLng> agreedStops(Ride ride) {
+        return riders(ride).stream()
                 .map(booking -> meetingPoint(ride, booking))
                 .toList();
     }

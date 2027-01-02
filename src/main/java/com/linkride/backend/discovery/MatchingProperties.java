@@ -48,6 +48,10 @@ public class MatchingProperties {
     private int roadCandidates = 5;
     private int routedCandidatesPerRide = 3;
     private int maxRoutedRides = 5;
+    // Search has to answer before the app gives up at 30 seconds, whatever the router is doing.
+    private int maxRouterCalls = 15;
+    private int maxRouterFailures = 2;
+    private int routingBudgetSeconds = 8;
     private int minResults = 5;
     private int furtherRiderMinutes = 90;
     private int furtherTimeToleranceMinutes = 180;
