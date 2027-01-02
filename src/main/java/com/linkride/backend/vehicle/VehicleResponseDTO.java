@@ -30,22 +30,13 @@ public class VehicleResponseDTO {
     private String reviewStatus;
     private OffsetDateTime createdAt;
 
-    /**
-     * Computed field: dynamically generated S3 asset URL.
-     * Format: https://car-imagery-linkride.s3.eu-north-1.amazonaws.com/{carMake}/{carMake}+{carModel}.png
-     * Spaces are replaced with '+' to form a clean URL path.
-     */
+    /** The picture of this make and model in S3, or null when there is none. */
     private String assetUrl;
 
     // ─── Static factory ───────────────────────────────────────────────────────
 
-    private static final String S3_BASE_URL =
-            "https://car-imagery-linkride.s3.eu-north-1.amazonaws.com";
-
     public static VehicleResponseDTO from(Vehicle vehicle) {
-        String make  = vehicle.getCarMake().trim().replace(' ', '+');
-        String model = vehicle.getCarModel().trim().replace(' ', '+');
-        String assetUrl = S3_BASE_URL + "/" + make + "/" + make + "+" + model + ".png";
+        String assetUrl = CarImages.urlFor(vehicle.getCarMake(), vehicle.getCarModel());
 
         return VehicleResponseDTO.builder()
                 .carId(vehicle.getCarId())
