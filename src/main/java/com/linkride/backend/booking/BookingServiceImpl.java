@@ -11,6 +11,9 @@ import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
 import com.linkride.backend.safety.ReportRepository;
 import com.linkride.backend.safety.Visibility;
+import com.linkride.backend.discovery.meeting.StopRouter;
+import com.linkride.backend.route.geometry.LatLng;
+import com.linkride.backend.route.geometry.RouteGeometry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +25,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.function.Function;
@@ -40,6 +45,7 @@ public class BookingServiceImpl implements BookingService {
     private final ReportRepository reportRepository;
     private final RatingRepository ratingRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final StopRouter stopRouter;
 
     /**
      * Creates a PENDING booking request. Business rules enforced:
@@ -110,6 +116,10 @@ public class BookingServiceImpl implements BookingService {
         booking.setDropLat(request.getDrop().getLatitude());
         booking.setDropLng(request.getDrop().getLongitude());
         booking.setDropLabel(request.getDropLabel());
+        if (ride.getRouteGeometry() != null) {
+            // Only to tell the driver what it costs. Accepting works it out again.
+            routedWith(ride, booking).ifPresent(routed -> booking.setAddedSeconds(added(ride, routed)));
+        }
 
         Booking saved;
         try {
@@ -315,7 +325,9 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
 
-        Ride ride = booking.getRide();
+        // Held before anything about the ride is read, so a second accept sees what the first one did.
+        Ride ride = rideRepository.lockById(booking.getRide().getRideId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         if (!ride.getDriver().getId().equals(driverId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
@@ -351,6 +363,21 @@ public class BookingServiceImpl implements BookingService {
                         .contains(ride.getRideId())
                 || !Visibility.genderAllows(booking.getPassenger(), ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This request can no longer be accepted");
+        }
+
+        if (ride.getRouteGeometry() != null) {
+            StopRouter.StopRoute routed = routedWith(ride, booking)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "Could not check the route just now. Try again in a minute"));
+            int added = added(ride, routed);
+            if (!stopRouter.fits(ride, added, routed.extraSeconds())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This would take you over your detour limit");
+            }
+            booking.setAddedSeconds(added);
+            stopRouter.apply(ride, routed);
+            // Written before the seats are taken, so this copy of the ride cannot overwrite them.
+            rideRepository.saveAndFlush(ride);
+            booking.setAgreedMeters(stretchMeters(ride, booking));
         }
 
         int rowsReserved = rideRepository.reserveSeats(ride.getRideId(), booking.getSeatsRequested());
@@ -440,7 +467,8 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
 
-        Ride ride = booking.getRide();
+        Ride ride = rideRepository.lockById(booking.getRide().getRideId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         boolean isPassenger = booking.getPassenger().getId().equals(requesterId);
         boolean isDriver = ride.getDriver().getId().equals(requesterId);
 
@@ -460,9 +488,7 @@ public class BookingServiceImpl implements BookingService {
                     "This ride has already started, finished, or been cancelled");
         }
 
-        if (booking.getStatus() == BookingStatus.ACCEPTED && !waitingDuringRide) {
-            rideRepository.releaseSeats(ride.getRideId(), booking.getSeatsRequested());
-        }
+        boolean hadASeat = booking.getStatus() == BookingStatus.ACCEPTED;
 
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancelledAt(OffsetDateTime.now());
@@ -475,6 +501,14 @@ public class BookingServiceImpl implements BookingService {
                     "This booking was already updated by another request");
         }
 
+        if (hadASeat) {
+            stopRouter.reroute(ride);
+            rideRepository.saveAndFlush(ride);
+            if (!waitingDuringRide) {
+                rideRepository.releaseSeats(ride.getRideId(), booking.getSeatsRequested());
+            }
+        }
+
         UUID notifyRecipient = isPassenger ? ride.getDriver().getId() : booking.getPassenger().getId();
         String cancelledByName = isPassenger ? booking.getPassenger().getFullName() : ride.getDriver().getFullName();
         eventPublisher.publishEvent(new NotificationEvent(
@@ -484,5 +518,22 @@ public class BookingServiceImpl implements BookingService {
                 "BOOKING", booking.getBookingId()));
 
         return BookingResponse.from(booking);
+    }
+
+    private Optional<StopRouter.StopRoute> routedWith(Ride ride, Booking booking) {
+        List<LatLng> stops = new ArrayList<>(stopRouter.agreedStops(ride));
+        stops.add(StopRouter.meetingPoint(ride, booking));
+        return stopRouter.route(ride, stops);
+    }
+
+    private static int stretchMeters(Ride ride, Booking booking) {
+        RouteGeometry road = ride.getRouteGeometry();
+        return (int) Math.round(Math.max(0,
+                road.nearestPoint(booking.getDropLat(), booking.getDropLng()).cumulativeDistanceMeters()
+                        - road.nearestPoint(booking.getPickupLat(), booking.getPickupLng()).cumulativeDistanceMeters()));
+    }
+
+    private static int added(Ride ride, StopRouter.StopRoute routed) {
+        return Math.max(0, routed.extraSeconds() - StopRouter.usedSeconds(ride));
     }
 }

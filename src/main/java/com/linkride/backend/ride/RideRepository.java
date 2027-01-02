@@ -1,7 +1,9 @@
 package com.linkride.backend.ride;
 
 import com.linkride.backend.route.RouteGenerationState;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -32,6 +35,11 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     @Modifying(clearAutomatically = true)
     @Query("DELETE FROM Ride r WHERE r.driver.id IN :driverIds")
     int deleteByDriver_IdIn(@Param("driverIds") Collection<UUID> driverIds);
+
+    /** The ride with its row held until the transaction ends, so two changes to its road take turns. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Ride r WHERE r.rideId = :rideId")
+    Optional<Ride> lockById(@Param("rideId") UUID rideId);
 
     /**
      * Coarse, inexpensive candidate pre-filter for passenger search (design doc §2.4) — seat

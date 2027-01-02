@@ -100,6 +100,15 @@ public class Ride {
     @Column(name = "estimated_duration_seconds")
     private Integer estimatedDurationSeconds;
 
+    /** The most the driver will go out of their way, in total, for all riders: 0, 5 or 10. */
+    @JdbcTypeCode(SqlTypes.SMALLINT)
+    @Column(name = "max_detour_minutes", nullable = false)
+    private int maxDetourMinutes = 10;
+
+    /** How long the ride takes with no rider stops, which is what detours are measured against. */
+    @Column(name = "base_duration_seconds")
+    private Integer baseDurationSeconds;
+
     /**
      * Decoded, cumulative-distance/time-annotated route geometry (design doc §2.1) — computed
      * once here at creation time so passenger search never has to redecode this ride's polyline.

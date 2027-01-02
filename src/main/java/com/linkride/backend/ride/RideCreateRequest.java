@@ -44,4 +44,7 @@ public class RideCreateRequest {
     private RidePreferencesDto preferences;
 
     private Boolean sameGenderOnly;
+
+    /** 0, 5 or 10. Ten when not said. */
+    private Integer maxDetourMinutes;
 }

@@ -80,7 +80,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // BookingServiceImpl(...)` looks like it works but every repository call silently runs in its own
 // auto-committed mini-transaction instead of one shared transaction — the lazy Ride proxy's
 // session is gone by the time acceptBooking tries to use it (LazyInitializationException).
-@Import(BookingServiceImpl.class)
+@Import({BookingServiceImpl.class, com.linkride.backend.discovery.meeting.StopRouter.class,
+        com.linkride.backend.discovery.MatchingProperties.class, com.linkride.backend.route.geometry.RouteGeometryBuilder.class})
 class BookingConcurrencyTest {
 
     @Container
@@ -89,6 +90,9 @@ class BookingConcurrencyTest {
             DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"));
 
     private static final AtomicLong PHONE_SEQ = new AtomicLong(9_000_000_000L);
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.linkride.backend.route.RouteProvider routeProvider;
 
     @Autowired
     private RideRepository rideRepository;
@@ -160,6 +164,58 @@ class BookingConcurrencyTest {
                 .filter(b -> b.getStatus() == BookingStatus.ACCEPTED)
                 .count();
         assertThat(acceptedCount).isEqualTo(1);
+    }
+
+    @Test
+    void acceptBooking_twoAtOnce_cannotPassTheDetourLimit() throws Exception {
+        User driver = persistUser();
+        Ride ride = persistRide(driver, persistVehicle(driver), 2);
+        String road = com.linkride.backend.route.geometry.PolylineCodec.encode(List.of(
+                new com.linkride.backend.route.geometry.LatLng(12.97, 77.59),
+                new com.linkride.backend.route.geometry.LatLng(13.02, 77.63)));
+        ride.setRoutePolyline(road);
+        ride.setRouteGeometry(new com.linkride.backend.route.geometry.RouteGeometryBuilder().build(road, 7000, 1200));
+        ride.setEstimatedDistanceMeters(7000);
+        ride.setEstimatedDurationSeconds(1200);
+        ride.setBaseDurationSeconds(1200);
+        ride.setMaxDetourMinutes(5);
+        rideRepository.saveAndFlush(ride);
+        // Each stop costs four minutes, so one fits inside five and two do not.
+        org.mockito.Mockito.when(routeProvider.computeRoute(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> com.linkride.backend.route.RouteResult.ready(road, 7000,
+                        1200 + 240 * call.<List<?>>getArgument(1).size()));
+        List<Booking> bookings = List.of(persistPendingBooking(ride, persistUser()),
+                persistPendingBooking(ride, persistUser()));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        for (Booking booking : bookings) {
+            futures.add(pool.submit(() -> {
+                go.await();
+                try {
+                    bookingService.acceptBooking(driver.getId(), booking.getBookingId());
+                    return true;
+                } catch (ResponseStatusException e) {
+                    return false;
+                }
+            }));
+        }
+        go.countDown();
+
+        int successes = 0;
+        for (Future<Boolean> future : futures) {
+            if (future.get(30, TimeUnit.SECONDS)) {
+                successes++;
+            }
+        }
+        pool.shutdown();
+
+        assertThat(successes).isEqualTo(1);
+        Ride reloaded = rideRepository.findById(ride.getRideId()).orElseThrow();
+        assertThat(reloaded.getEstimatedDurationSeconds()).isEqualTo(1440);
+        assertThat(reloaded.getAvailableSeats()).isEqualTo(1);
     }
 
     @Test

@@ -51,6 +51,8 @@ class BoardingServiceImplTest {
     private OtpNotificationService otpNotificationService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private com.linkride.backend.discovery.meeting.StopRouter stopRouter;
 
     private BoardingServiceImpl boardingService;
 
@@ -67,7 +69,7 @@ class BoardingServiceImplTest {
         BoardingProperties boardingProperties = new BoardingProperties();
         boardingService = new BoardingServiceImpl(
                 boardingTokenRepository, boardingVerificationRepository, bookingRepository, rideRepository,
-                boardingProperties, otpNotificationService, eventPublisher);
+                boardingProperties, otpNotificationService, eventPublisher, stopRouter);
 
         driverId = UUID.randomUUID();
         passengerId = UUID.randomUUID();

@@ -54,6 +54,9 @@ class BookingServiceImplTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private com.linkride.backend.route.RouteProvider routeProvider;
+
     private BookingServiceImpl bookingService;
 
     private UUID driverId;
@@ -65,8 +68,13 @@ class BookingServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        com.linkride.backend.discovery.meeting.StopRouter stopRouter =
+                new com.linkride.backend.discovery.meeting.StopRouter(routeProvider,
+                        org.mockito.Mockito.mock(com.linkride.backend.ride.RideWaypointRepository.class),
+                        bookingRepository, new com.linkride.backend.route.geometry.RouteGeometryBuilder(),
+                        new com.linkride.backend.discovery.MatchingProperties());
         bookingService = new BookingServiceImpl(bookingRepository, rideRepository, userRepository, reportRepository,
-                org.mockito.Mockito.mock(RatingRepository.class), eventPublisher);
+                org.mockito.Mockito.mock(RatingRepository.class), eventPublisher, stopRouter);
 
         driverId = UUID.randomUUID();
         passengerId = UUID.randomUUID();
@@ -95,6 +103,7 @@ class BookingServiceImplTest {
         // Own-ride test calls requestBooking(driverId, ...) — the driver acting as the caller.
         lenient().when(userRepository.findById(driverId)).thenReturn(Optional.of(driver));
         lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        lenient().when(rideRepository.lockById(rideId)).thenReturn(Optional.of(ride));
         lenient().when(bookingRepository.existsActiveBookingForRideAndPassenger(rideId, passengerId))
                 .thenReturn(false);
         // A new Booking() already defaults status to PENDING (see Booking.java), so this doesn't
@@ -122,6 +131,140 @@ class BookingServiceImplTest {
         booking.setStatus(BookingStatus.CHECKED_IN);
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
         return booking;
+    }
+
+    // A 10 km road north to the campus that takes 20 minutes with nobody else in the car.
+    private static final String ROAD = com.linkride.backend.route.geometry.PolylineCodec.encode(List.of(
+            new com.linkride.backend.route.geometry.LatLng(12.90, 77.50),
+            new com.linkride.backend.route.geometry.LatLng(12.99, 77.50)));
+
+    private void giveTheRideARoad() {
+        driver.getCollege().setCampusLat(12.99);
+        driver.getCollege().setCampusLng(77.50);
+        ride.setDepartureTime(OffsetDateTime.now().plusDays(1));
+        ride.setPickup(new GeoPoint("Home", "Home",
+                com.linkride.backend.location.GeoPoints.fromDto(place(12.90)).getPoint()));
+        ride.setDestination(new GeoPoint("Campus", "Campus",
+                com.linkride.backend.location.GeoPoints.fromDto(place(12.99)).getPoint()));
+        ride.setRoutePolyline(ROAD);
+        ride.setRouteGeometry(new com.linkride.backend.route.geometry.RouteGeometryBuilder().build(ROAD, 10_000, 1200));
+        ride.setEstimatedDistanceMeters(10_000);
+        ride.setEstimatedDurationSeconds(1200);
+        ride.setBaseDurationSeconds(1200);
+        ride.setMaxDetourMinutes(5);
+    }
+
+    private static com.linkride.backend.location.GeoPointDto place(double lat) {
+        com.linkride.backend.location.GeoPointDto place = new com.linkride.backend.location.GeoPointDto();
+        place.setName("p");
+        place.setAddress("p");
+        place.setLatitude(lat);
+        place.setLongitude(77.50);
+        return place;
+    }
+
+    private void routerSays(int seconds) {
+        when(routeProvider.computeRoute(any(), any(), any())).thenReturn(
+                com.linkride.backend.route.RouteResult.ready(ROAD, 10_400, seconds));
+    }
+
+    private Booking waitingBooking(BookingStatus status) {
+        Booking booking = new Booking();
+        booking.setBookingId(UUID.randomUUID());
+        booking.setRide(ride);
+        booking.setPassenger(passenger);
+        booking.setSeatsRequested(1);
+        booking.setPickupLat(12.93);
+        booking.setPickupLng(77.50);
+        booking.setDropLat(12.99);
+        booking.setDropLng(77.50);
+        booking.setStatus(status);
+        lenient().when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        return booking;
+    }
+
+    @Test
+    void requestBooking_storesWhatTheStopAdds() {
+        giveTheRideARoad();
+        routerSays(1380);
+        BookingCreateRequest request = new BookingCreateRequest();
+        request.setPickup(new LatLngDto(12.93, 77.50));
+        request.setDrop(new LatLngDto(12.99, 77.50));
+
+        BookingResponse response = bookingService.requestBooking(passengerId, rideId, request);
+
+        assertThat(response.getAddedMinutes()).isEqualTo(3);
+        assertThat(response.getDriverArrivalTime()).isEqualTo(ride.getDepartureTime().plusSeconds(1380));
+    }
+
+    @Test
+    void acceptBooking_takesTheRoadThroughTheStop() {
+        giveTheRideARoad();
+        Booking booking = waitingBooking(BookingStatus.PENDING);
+        routerSays(1380);
+
+        bookingService.acceptBooking(driverId, booking.getBookingId());
+
+        assertThat(ride.getEstimatedDurationSeconds()).isEqualTo(1380);
+        assertThat(booking.getAddedSeconds()).isEqualTo(180);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.ACCEPTED);
+    }
+
+    @Test
+    void acceptedFare_doesNotMoveWhenTheRoadChangesLater() {
+        giveTheRideARoad();
+        Booking booking = waitingBooking(BookingStatus.PENDING);
+        routerSays(1380);
+        var agreed = bookingService.acceptBooking(driverId, booking.getBookingId()).getFareEstimate();
+
+        // Someone else joins and the road to campus gets much longer.
+        String longer = com.linkride.backend.route.geometry.PolylineCodec.encode(List.of(
+                new com.linkride.backend.route.geometry.LatLng(12.90, 77.50),
+                new com.linkride.backend.route.geometry.LatLng(12.95, 77.55),
+                new com.linkride.backend.route.geometry.LatLng(12.99, 77.50)));
+        ride.setRouteGeometry(new com.linkride.backend.route.geometry.RouteGeometryBuilder().build(longer, 16_000, 1500));
+
+        assertThat(agreed).isPositive();
+        assertThat(BookingResponse.from(booking).getFareEstimate()).isEqualByComparingTo(agreed);
+    }
+
+    @Test
+    void acceptBooking_overTheDetourLimit_is409() {
+        giveTheRideARoad();
+        Booking booking = waitingBooking(BookingStatus.PENDING);
+        routerSays(1560);
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("over your detour limit");
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING);
+        verify(rideRepository, never()).reserveSeats(any(), anyInt());
+    }
+
+    @Test
+    void acceptBooking_routerDown_is503() {
+        giveTheRideARoad();
+        Booking booking = waitingBooking(BookingStatus.PENDING);
+        when(routeProvider.computeRoute(any(), any(), any())).thenReturn(com.linkride.backend.route.RouteResult
+                .pending(com.linkride.backend.route.RouteFailureReason.values()[0]));
+
+        assertThatThrownBy(() -> bookingService.acceptBooking(driverId, booking.getBookingId()))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING);
+    }
+
+    @Test
+    void cancelBooking_accepted_takesTheStopOffTheRoad() {
+        giveTheRideARoad();
+        ride.setEstimatedDurationSeconds(1380);
+        Booking booking = waitingBooking(BookingStatus.ACCEPTED);
+        routerSays(1200);
+
+        bookingService.cancelBooking(passengerId, booking.getBookingId());
+
+        assertThat(ride.getEstimatedDurationSeconds()).isEqualTo(1200);
     }
 
     @Test

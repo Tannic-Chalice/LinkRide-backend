@@ -63,7 +63,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 // Same reasoning as BookingConcurrencyTest: @DataJpaTest won't pick up @Service beans on its own,
 // so this registers the real BoardingServiceImpl (and its BoardingProperties dependency) as
 // Spring-managed beans so @Transactional actually gets AOP-woven.
-@Import({BoardingServiceImpl.class, BoardingProperties.class, LoggingOtpNotificationService.class})
+@Import({BoardingServiceImpl.class, BoardingProperties.class, LoggingOtpNotificationService.class,
+        com.linkride.backend.discovery.meeting.StopRouter.class,
+        com.linkride.backend.discovery.MatchingProperties.class, com.linkride.backend.route.geometry.RouteGeometryBuilder.class})
 class BoardingConcurrencyTest {
 
     @Container
@@ -72,6 +74,9 @@ class BoardingConcurrencyTest {
             DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"));
 
     private static final AtomicLong PHONE_SEQ = new AtomicLong(9_100_000_000L);
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.linkride.backend.route.RouteProvider routeProvider;
 
     @Autowired
     private RideRepository rideRepository;

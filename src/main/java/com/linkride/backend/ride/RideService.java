@@ -94,6 +94,11 @@ public class RideService {
             throw new IllegalArgumentException("Add your gender before offering a same-gender ride");
         }
 
+        int maxDetour = request.getMaxDetourMinutes() == null ? 10 : request.getMaxDetourMinutes();
+        if (maxDetour != 0 && maxDetour != 5 && maxDetour != 10) {
+            throw new IllegalArgumentException("The detour limit must be 0, 5 or 10 minutes");
+        }
+
         List<GeoPointDto> waypointDtos = request.getWaypoints() != null ? request.getWaypoints() : List.of();
         RouteResult route = routeProvider.computeRoute(request.getPickup(), waypointDtos, request.getDestination());
 
@@ -108,6 +113,7 @@ public class RideService {
         ride.setAvailableSeats(request.getOfferedSeats());
         ride.setRepeatSchedule(request.getRepeatSchedule());
         ride.setSameGenderOnly(sameGenderOnly);
+        ride.setMaxDetourMinutes(maxDetour);
 
         if (request.getPreferences() != null) {
             ride.setQuietRide(request.getPreferences().getQuietRide());
@@ -118,6 +124,7 @@ public class RideService {
         ride.setRoutePolyline(route.getPolyline());
         ride.setEstimatedDistanceMeters(route.getDistanceMeters());
         ride.setEstimatedDurationSeconds(route.getDurationSeconds());
+        ride.setBaseDurationSeconds(route.getDurationSeconds());
         ride.setRouteGenerationState(route.getState());
 
         if (route.getState() == RouteGenerationState.READY) {
