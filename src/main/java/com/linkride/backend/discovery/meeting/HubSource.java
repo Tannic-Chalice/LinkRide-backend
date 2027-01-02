@@ -5,7 +5,7 @@ import com.linkride.backend.route.geometry.RouteGeometry;
 
 import java.util.List;
 
-/** Places a rider can reach by public transport and be picked up at. Empty until the journey options plan. */
+/** Places a rider can reach by public transport and be picked up at. See {@code MetroHubs}. */
 public interface HubSource {
 
     List<LatLng> near(RouteGeometry road, LatLng rider);

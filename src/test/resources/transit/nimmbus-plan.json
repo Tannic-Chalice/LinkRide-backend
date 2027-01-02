@@ -1,0 +1,10 @@
+{"payload": {"nearbyItineraries": [], "itineraries": [
+ {"legs": [
+  {"mode": "WALK", "start_time": 27000, "end_time": 27493, "travel_time": 493, "start_place_name": "start_location", "end_place_name": "Majestic"},
+  {"mode": "METRO", "route_name": "Purple line", "start_time": 27836, "end_time": 29109, "travel_time": 1273, "start_place_name": "Majestic", "end_place_name": "Pattanagere"},
+  {"mode": "WALK", "start_time": 29109, "end_time": 29623, "travel_time": 514, "start_place_name": "Pattanagere", "end_place_name": "end_location"}]},
+ {"legs": [
+  {"mode": "WALK", "start_time": 27000, "end_time": 27522, "travel_time": 522, "start_place_name": "start_location", "end_place_name": "Majestic"},
+  {"mode": "BUS", "route_name": "226-N", "start_time": 27600, "end_time": 29466, "travel_time": 1866, "start_place_name": "Majestic", "end_place_name": "Dubasipalya Cross"},
+  {"mode": "WALK", "start_time": 29466, "end_time": 29760, "travel_time": 294, "start_place_name": "Dubasipalya Cross", "end_place_name": "end_location"}]}
+]}}
