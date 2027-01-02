@@ -2,33 +2,20 @@ package com.linkride.backend.discovery;
 
 import com.linkride.backend.booking.FareCalculator;
 import com.linkride.backend.booking.FareSettings;
-import com.linkride.backend.location.GeoPointDto;
+import com.linkride.backend.discovery.meeting.MeetingPointFinder;
 import com.linkride.backend.ride.Ride;
-import com.linkride.backend.route.geometry.GeoMath;
-import com.linkride.backend.route.geometry.NearestPointOnRoute;
-import com.linkride.backend.route.geometry.RouteEtaCalculator;
-import com.linkride.backend.route.geometry.RouteGeometry;
 import com.linkride.backend.vehicle.VehicleResponseDTO;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.OffsetDateTime;
-import com.linkride.backend.discovery.ranking.RankedMatchCandidate;
-import com.linkride.backend.discovery.scoring.ScoredMatchCandidate;
 import lombok.Builder;
 import lombok.Data;
 
 import java.util.UUID;
 
 /**
- * A single search result — a ride sharing a meaningful enough leg of the passenger's journey
- * (Phase 2B.5's {@code minOverlapFraction} gate), with pickup/drop derived from the shared
- * corridor, surviving hard-constraint validation (Phase 2B.6: seat capacity re-check, pickup
- * time-window, drop-before-destination), carrying a scoring breakdown (Phase 2B.7, design doc §6
- * — {@code score} is a cost figure, lower is better), and ranked (Phase 2B.8, design doc §7).
- * Order in {@link TripSearchResponse#getMatches()} is now meaningful — best match first, sorted
- * by {@code score} ascending with documented tie-breaks — and the list is truncated to the
- * configured top-K, so a ride appearing here is one of the best available, not merely a feasible
- * one. {@code paretoOptimal} flags whether any other returned match is at least as good on every
- * cost/benefit component and strictly better on at least one (§7.1).
+ * A single search result: a ride and where this rider would meet it. {@code pickup} and {@code drop} carry the
+ * meeting point, so booking is the same as it was. The older scoring fields stay for installed apps.
  */
 @Data
 @Builder
@@ -60,42 +47,47 @@ public class RideMatchDto {
     private Integer walkFromDropMeters;
     private BigDecimal fareEstimate;
 
-    public static RideMatchDto from(RankedMatchCandidate ranked, TripSearchRequest request) {
-        ScoredMatchCandidate scored = ranked.scored();
-        Ride ride = scored.match().ride();
-        NearestPointOnRoute pickup = scored.match().pickup();
-        NearestPointOnRoute drop = scored.match().drop();
-        RouteGeometry geometry = ride.getRouteGeometry();
+    // Meet in the middle.
+    private LatLngDto meetPoint;
+    private String meetBy;
+    private int meetMinutes;
+    private int driverExtraMinutes;
+    private OffsetDateTime reachTime;
+    /** Outside the usual limits, shown because there is little else. */
+    private boolean further;
+
+    public static RideMatchDto from(MeetingPointFinder.MeetingOffer offer, TripSearchRequest request,
+                                    MatchingProperties properties) {
+        Ride ride = offer.ride();
+        int walk = offer.leg().meters();
+        OffsetDateTime pickupTime = offer.pickupTime();
         return RideMatchDto.builder()
+                .rideId(ride.getRideId())
                 .driverName(ride.getDriver().getFullName())
                 .driverRating(ride.getDriver().getAverageRating())
                 .vehicle(ride.getVehicle() == null ? null : VehicleResponseDTO.from(ride.getVehicle()))
                 .originName(ride.getPickup().getName())
                 .destinationName(ride.getDestination().getName())
                 .departureTime(ride.getDepartureTime())
-                .pickupTime(RouteEtaCalculator.etaAt(ride.getDepartureTime(), geometry, pickup.cumulativeDistanceMeters()))
-                .dropTime(RouteEtaCalculator.etaAt(ride.getDepartureTime(), geometry, drop.cumulativeDistanceMeters()))
+                .pickupTime(pickupTime)
+                .dropTime(offer.dropTime())
                 .availableSeats(ride.getAvailableSeats())
-                .walkToPickupMeters(walk(request.getOrigin(), pickup))
-                .walkFromDropMeters(walk(request.getDestination(), drop))
-                .fareEstimate(FareCalculator.estimate(geometry,
-                        pickup.cumulativeDistanceMeters(), drop.cumulativeDistanceMeters(),
+                .walkToPickupMeters(offer.riderEndIsPickup() ? walk : 0)
+                .walkFromDropMeters(offer.riderEndIsPickup() ? 0 : walk)
+                .fareEstimate(FareCalculator.estimate(offer.road(), offer.pickupAlong(), offer.dropAlong(),
                         request.getPassengerCount(), FareSettings.driverCostPerKm(ride.getDriver())))
-                .rideId(scored.match().ride().getRideId())
-                .pickup(new LatLngDto(scored.match().pickup().lat(), scored.match().pickup().lng()))
-                .drop(new LatLngDto(scored.match().drop().lat(), scored.match().drop().lng()))
-                .overlapFraction(scored.match().corridorRun().overlapFraction())
-                .driverDetourTimeSeconds(scored.score().driverDetourTimeSeconds())
-                .passengerDetourRatio(scored.score().passengerDetourRatio())
-                .walkFraction(scored.score().walkFraction())
-                .benefitRatio(scored.score().benefitRatio())
-                .timeWindowOffsetMinutes(scored.score().timeWindowOffsetMinutes())
-                .score(scored.score().compositeScore())
-                .paretoOptimal(ranked.paretoOptimal())
+                .pickup(new LatLngDto(offer.pickup().lat(), offer.pickup().lng()))
+                .drop(new LatLngDto(offer.drop().lat(), offer.drop().lng()))
+                .driverDetourTimeSeconds(offer.addedSeconds())
+                .timeWindowOffsetMinutes(
+                        Math.abs(Duration.between(request.getDesiredDepartureTime(), pickupTime).toMinutes()))
+                .score(offer.cost(properties.getDriverMinuteWeight()))
+                .meetPoint(new LatLngDto(offer.point().lat(), offer.point().lng()))
+                .meetBy(offer.leg().mode().name())
+                .meetMinutes((int) Math.ceil(offer.leg().minutes()))
+                .driverExtraMinutes((int) Math.ceil(offer.addedSeconds() / 60.0))
+                .reachTime(offer.reachTime())
+                .further(offer.further())
                 .build();
-    }
-
-    private static int walk(GeoPointDto from, NearestPointOnRoute to) {
-        return (int) Math.round(GeoMath.haversineMeters(from.getLatitude(), from.getLongitude(), to.lat(), to.lng()));
     }
 }

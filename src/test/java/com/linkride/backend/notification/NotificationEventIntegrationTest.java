@@ -79,6 +79,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers(disabledWithoutDocker = true)
 @Import({
         BookingServiceImpl.class,
+        com.linkride.backend.discovery.meeting.StopRouter.class, com.linkride.backend.discovery.MatchingProperties.class,
+        com.linkride.backend.route.geometry.RouteGeometryBuilder.class,
         NotificationServiceImpl.class,
         DeviceTokenServiceImpl.class,
         NotificationEventListener.class,
@@ -91,6 +93,9 @@ class NotificationEventIntegrationTest {
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
             DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"));
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.linkride.backend.route.RouteProvider routeProvider;
 
     @Autowired
     private RideRepository rideRepository;

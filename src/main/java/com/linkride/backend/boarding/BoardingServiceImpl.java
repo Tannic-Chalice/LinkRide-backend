@@ -9,6 +9,7 @@ import com.linkride.backend.notification.NotificationEvent;
 import com.linkride.backend.ride.Ride;
 import com.linkride.backend.ride.RideRepository;
 import com.linkride.backend.ride.RideStatus;
+import com.linkride.backend.discovery.meeting.StopRouter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -43,6 +44,7 @@ public class BoardingServiceImpl implements BoardingService {
     private final BoardingProperties boardingProperties;
     private final OtpNotificationService otpNotificationService;
     private final ApplicationEventPublisher eventPublisher;
+    private final StopRouter stopRouter;
 
     /**
      * Reuses the active token if one exists and hasn't expired yet — driver taps on the same
@@ -242,7 +244,9 @@ public class BoardingServiceImpl implements BoardingService {
     public BookingResponse markNoShow(UUID driverId, UUID bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        // The ride is held before the booking is written, the order cancel and complete use.
         Ride ride = booking.getRide();
+        rideRepository.lockById(ride.getRideId());
 
         if (!ride.getDriver().getId().equals(driverId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not drive this ride");
@@ -260,6 +264,8 @@ public class BoardingServiceImpl implements BoardingService {
         } catch (ObjectOptimisticLockingFailureException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking was already updated by another request");
         }
+
+        stopRouter.reroute(ride);
 
         eventPublisher.publishEvent(new NotificationEvent(
                 booking.getPassenger().getId(), NotificationCategory.BOARDING, "BOOKING_NO_SHOW",

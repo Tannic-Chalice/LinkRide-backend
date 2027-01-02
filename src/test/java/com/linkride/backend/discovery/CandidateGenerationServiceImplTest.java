@@ -101,8 +101,8 @@ class CandidateGenerationServiceImplTest {
                 eq(passengerId),
                 eq(collegeId));
 
-        assertThat(windowStartCaptor.getValue()).isEqualTo(desiredDeparture.minusMinutes(90));
-        assertThat(windowEndCaptor.getValue()).isEqualTo(desiredDeparture.plusMinutes(90));
+        assertThat(windowStartCaptor.getValue()).isEqualTo(desiredDeparture.minusMinutes(180));
+        assertThat(windowEndCaptor.getValue()).isEqualTo(desiredDeparture.plusMinutes(180));
     }
 
     @Test

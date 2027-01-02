@@ -53,6 +53,10 @@ public class BookingResponse {
     private BigDecimal passengerRating;
     /** How far the pickup is from the driver's route. */
     private Integer pickupOffRouteMeters;
+    /** Minutes this rider's stop adds to the drive. */
+    private Integer addedMinutes;
+    /** When the driver would reach the end of the ride with this rider aboard. */
+    private OffsetDateTime driverArrivalTime;
     /** When the driver should reach the pickup. */
     private OffsetDateTime pickupTime;
     private OffsetDateTime riderPaidAt;
@@ -79,7 +83,15 @@ public class BookingResponse {
         NearestPointOnRoute pickup = geometry == null ? null
                 : geometry.nearestPoint(booking.getPickupLat(), booking.getPickupLng());
 
+        Integer added = booking.getAddedSeconds();
+        OffsetDateTime leaves = booking.getRide().getDepartureTime();
+        Integer drive = booking.getRide().getEstimatedDurationSeconds();
+        // A request still waiting is not in the ride's road yet.
+        int notYetOnRoad = booking.getStatus() == BookingStatus.PENDING && added != null ? added : 0;
+
         return BookingResponse.builder()
+                .addedMinutes(added == null ? null : (int) Math.ceil(added / 60.0))
+                .driverArrivalTime(leaves == null || drive == null ? null : leaves.plusSeconds(drive + notYetOnRoad))
                 .passengerName(booking.getPassenger().getFullName())
                 .passengerRating(booking.getPassenger().getAverageRating())
                 .pickupOffRouteMeters(pickup == null ? null : (int) Math.round(pickup.distanceMeters()))
@@ -113,6 +125,11 @@ public class BookingResponse {
     }
 
     static BigDecimal fare(Booking booking) {
+        RouteGeometry road = booking.getRide().getRouteGeometry();
+        if (road != null && booking.getAgreedMeters() != null) {
+            return FareCalculator.estimate(road, 0, booking.getAgreedMeters(), booking.getSeatsRequested(),
+                    FareSettings.driverCostPerKm(booking.getRide().getDriver()));
+        }
         return FareCalculator.estimate(booking.getRide().getRouteGeometry(), booking,
                 FareSettings.driverCostPerKm(booking.getRide().getDriver()));
     }

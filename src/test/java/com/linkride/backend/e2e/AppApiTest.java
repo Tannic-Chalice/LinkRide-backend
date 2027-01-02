@@ -337,7 +337,9 @@ class AppApiTest {
         assertThat(send(rider, HttpMethod.POST, booking + "/rating", Map.of("stars", 5))
                 .getStatusCode().value()).isEqualTo(409);
 
-        ok(send(driver, HttpMethod.POST, booking + "/accept", null));
+        // Accepting draws the road through the stop, and the test router draws a new one each time, so the
+        // price that holds is the one agreed here.
+        int agreedFare = ok(send(driver, HttpMethod.POST, booking + "/accept", null)).get("fareEstimate").asInt();
         jdbc.update("UPDATE users SET upi_id = 'driver@okbank' WHERE id = ?::uuid", driver);
         // A UPI ID goes back to its owner only.
         assertThat(ok(send(rider, HttpMethod.GET, booking, null)).toString())
@@ -394,7 +396,7 @@ class AppApiTest {
         JsonNode driverProfile = ok(send(driver, HttpMethod.GET, "/api/v1/users/me", null));
         assertThat(driverProfile.get("rating").asDouble()).isEqualTo(4.0);
         assertThat(driverProfile.get("ridesShared").asInt()).isEqualTo(1);
-        assertThat(driverProfile.get("saved").asInt()).isEqualTo(match.get("fareEstimate").asInt());
+        assertThat(driverProfile.get("saved").asInt()).isEqualTo(agreedFare);
         assertThat(ok(send(rider, HttpMethod.GET, booking, null)).get("ride").get("driverRating").asDouble())
                 .isEqualTo(4.0);
         assertThat(ok(send(driver, HttpMethod.GET, booking, null)).get("passengerRating").asDouble())

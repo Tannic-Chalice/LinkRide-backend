@@ -245,6 +245,42 @@ class RideServiceTest {
     }
 
     @Test
+    void createRide_noDetourChoice_defaultsToTen() {
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        when(routeProvider.computeRoute(any(), any(), any()))
+                .thenReturn(RouteResult.ready("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5000, 600));
+
+        assertThat(rideService.createRide(driverId, validRequest()).getMaxDetourMinutes()).isEqualTo(10);
+    }
+
+    @Test
+    void createRide_detourSeven_isRejected() {
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        RideCreateRequest request = validRequest();
+        request.setMaxDetourMinutes(7);
+
+        assertThatThrownBy(() -> rideService.createRide(driverId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("0, 5 or 10");
+    }
+
+    @Test
+    void createRide_savesBaseDuration() {
+        when(vehicleRepository.findFirstByOwnerIdAndIsActiveTrueAndIsVerifiedTrueOrderByCreatedAtDesc(driverId))
+                .thenReturn(Optional.of(vehicle));
+        when(routeProvider.computeRoute(any(), any(), any()))
+                .thenReturn(RouteResult.ready("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5000, 600));
+
+        rideService.createRide(driverId, validRequest());
+
+        ArgumentCaptor<Ride> saved = ArgumentCaptor.forClass(Ride.class);
+        verify(rideRepository).save(saved.capture());
+        assertThat(saved.getValue().getBaseDurationSeconds()).isEqualTo(600);
+    }
+
+    @Test
     void createRide_driverNotFound_throws404() {
         when(userRepository.findById(driverId)).thenReturn(Optional.empty());
 

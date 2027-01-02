@@ -52,6 +52,14 @@ public class Booking {
     @Column(name = "seats_requested", nullable = false)
     private Integer seatsRequested = 1;
 
+    /** What this rider's stop added to the ride when they asked, or when they were accepted. */
+    @Column(name = "added_seconds")
+    private Integer addedSeconds;
+
+    /** The rider's stretch when the driver accepted, so a later rider's stop does not lengthen it. */
+    @Column(name = "agreed_meters")
+    private Integer agreedMeters;
+
     @Column(name = "pickup_lat", nullable = false)
     private Double pickupLat;
 

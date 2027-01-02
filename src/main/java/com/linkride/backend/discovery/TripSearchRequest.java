@@ -46,4 +46,7 @@ public class TripSearchRequest {
 
     @Min(value = 0, message = "Max walk from drop must not be negative")
     private Integer maxWalkFromDropMeters;
+
+    /** Set by apps that can show a meeting point. Without it only rides within a walk are offered. */
+    private Boolean meetingPoints;
 }

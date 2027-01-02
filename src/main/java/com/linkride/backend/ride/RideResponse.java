@@ -24,6 +24,8 @@ public class RideResponse {
 
     private OffsetDateTime departureTime;
 
+    private int maxDetourMinutes;
+
     private Integer offeredSeats;
     private Integer totalSeats;
     private Integer availableSeats;
@@ -56,6 +58,7 @@ public class RideResponse {
                         .map(w -> GeoPoints.toDto(w.getLocation()))
                         .toList())
                 .departureTime(ride.getDepartureTime())
+                .maxDetourMinutes(ride.getMaxDetourMinutes())
                 .offeredSeats(ride.getOfferedSeats())
                 .totalSeats(ride.getTotalSeats())
                 .availableSeats(ride.getAvailableSeats())

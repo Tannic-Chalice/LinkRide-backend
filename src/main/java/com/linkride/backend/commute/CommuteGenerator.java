@@ -112,6 +112,7 @@ public class CommuteGenerator {
         request.setDepartureTime(departure);
         request.setOfferedSeats(first.getOfferedSeats());
         request.setSameGenderOnly(first.isSameGenderOnly());
+        request.setMaxDetourMinutes(first.getMaxDetourMinutes());
         request.setPreferences(preferences);
         return request;
     }
