@@ -11,11 +11,12 @@ import java.util.UUID;
 
 public interface ReportRepository extends JpaRepository<Report, UUID> {
 
-    /** Everyone this user reported or was reported by, whatever became of the report. */
+    /** Everyone this user reported or was reported by, unless an admin dismissed the report. */
     @Query("""
             SELECT CASE WHEN r.reporterId = :userId THEN r.reportedId ELSE r.reporterId END
             FROM Report r
-            WHERE r.reporterId = :userId OR r.reportedId = :userId
+            WHERE (r.reporterId = :userId OR r.reportedId = :userId)
+              AND r.status <> com.linkride.backend.safety.ReportStatus.DISMISSED
             """)
     Set<UUID> hiddenFrom(@Param("userId") UUID userId);
 
@@ -24,6 +25,7 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
             SELECT b.ride.rideId FROM Booking b, Report r
             WHERE b.status IN (com.linkride.backend.booking.BookingStatus.ACCEPTED,
                                com.linkride.backend.booking.BookingStatus.CHECKED_IN)
+              AND r.status <> com.linkride.backend.safety.ReportStatus.DISMISSED
               AND ((r.reporterId = :userId AND r.reportedId = b.passenger.id)
                 OR (r.reportedId = :userId AND r.reporterId = b.passenger.id))
             """)

@@ -15,6 +15,7 @@ import com.linkride.backend.location.GeoPoints;
 import com.linkride.backend.repository.UserRepository;
 import com.linkride.backend.safety.Report;
 import com.linkride.backend.safety.ReportRepository;
+import com.linkride.backend.safety.ReportStatus;
 import com.linkride.backend.repository.VehicleRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -198,6 +199,30 @@ class BoardServiceTest {
         carry(onlyAsked, iReported, BookingStatus.PENDING);
 
         assertThat(ids(Direction.TO_CAMPUS)).containsExactly(onlyAsked.getRideId());
+    }
+
+    @Test
+    void aDismissedReportHidesNothing_anActionedOneStillDoes() {
+        User iReported = newStudent(college);
+        User reportedMe = newStudent(college);
+        User upheld = newStudent(college);
+        reportRepository.save(closed(report(viewer, iReported), ReportStatus.DISMISSED));
+        reportRepository.save(closed(report(reportedMe, viewer), ReportStatus.DISMISSED));
+        reportRepository.save(closed(report(viewer, upheld), ReportStatus.ACTIONED));
+        Ride mine = ride(iReported, Direction.TO_CAMPUS, 2);
+        Ride theirs = ride(reportedMe, Direction.TO_CAMPUS, 3);
+        Ride carrying = ride(newStudent(college), Direction.TO_CAMPUS, 4);
+        carry(carrying, iReported, BookingStatus.ACCEPTED);
+        ride(upheld, Direction.TO_CAMPUS, 5);
+        carry(ride(newStudent(college), Direction.TO_CAMPUS, 6), upheld, BookingStatus.ACCEPTED);
+
+        assertThat(ids(Direction.TO_CAMPUS))
+                .containsExactly(mine.getRideId(), theirs.getRideId(), carrying.getRideId());
+    }
+
+    private Report closed(Report report, ReportStatus status) {
+        report.setStatus(status);
+        return report;
     }
 
     private void carry(Ride ride, User passenger, BookingStatus status) {
